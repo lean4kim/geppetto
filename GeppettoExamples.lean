@@ -8,6 +8,7 @@ import GeppettoExamples.TransferSol
 import GeppettoExamples.PdaRentPayer
 import GeppettoExamples.TokenTransfer
 import GeppettoExamples.Escrow
+import GeppettoExamples.Proofs
 
 namespace GeppettoExamples
 end GeppettoExamples

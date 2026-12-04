@@ -1,4 +1,4 @@
-.PHONY: check build test bench clean
+.PHONY: check build test proofs bench clean
 
 ELAN_BIN := $(HOME)/.elan/bin
 LAKE := $(ELAN_BIN)/lake
@@ -57,6 +57,9 @@ build/escrow.so: GeppettoExamples/Escrow.lean Geppetto/*.lean
 
 test: build
 	cargo run --release --manifest-path tests/Cargo.toml --bin geppetto-tests
+
+proofs: check
+	$(LAKE) env lean scripts/Axioms.lean
 
 bench:
 	@echo "LiteSVM CU & binary size benchmarks will be wired in Phase 4"

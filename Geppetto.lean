@@ -9,6 +9,7 @@ import Geppetto.Cpi
 import Geppetto.System
 import Geppetto.Token
 import Geppetto.Ata
+import Geppetto.Verify
 
 namespace Geppetto
 

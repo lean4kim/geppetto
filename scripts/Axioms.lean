@@ -1,0 +1,21 @@
+import Geppetto.Verify
+import GeppettoExamples.Proofs
+
+#print axioms Geppetto.Verify.slice_readU8_pure
+#print axioms Geppetto.Verify.slice_readU64_pure
+#print axioms Geppetto.Verify.requireSigner_pure
+#print axioms Geppetto.Verify.requireWritable_pure
+#print axioms Geppetto.Verify.requireOwner_pure
+#print axioms Geppetto.Verify.requireDataLen_pure
+#print axioms Geppetto.Verify.splitTag1_pure
+#print axioms Geppetto.Verify.slice_readU8_spec
+#print axioms Geppetto.Verify.slice_readU64_spec
+#print axioms Geppetto.Verify.splitTag1_spec
+#print axioms Geppetto.Verify.requireSigner_ok_iff
+#print axioms Geppetto.Verify.requireWritable_ok_iff
+#print axioms Geppetto.Verify.requireDataLen_ok_iff
+#print axioms Geppetto.Verify.requireOwner_ok_iff
+#print axioms GeppettoExamples.Proofs.counter_handleInc_security
+#print axioms GeppettoExamples.Proofs.counter_handleDec_security
+#print axioms GeppettoExamples.Proofs.escrow_entrypoint_rejects_empty_ix
+#print axioms GeppettoExamples.Proofs.escrow_refund_requires_maker_signer
