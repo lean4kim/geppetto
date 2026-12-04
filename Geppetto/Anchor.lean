@@ -215,4 +215,207 @@ macro "anchor_update_ctx " ctx:ident
                 beq_false_of_ne hdisc
               rw [hdiscF] at h; simp [LeanSVM.SolanaM.fail] at h)
 
+
+/-! ### 3. Verification Lemmas for Anchor Primitives -/
+
+theorem requireDiscriminator_pure (acc : LeanSVM.AccountView) (disc err : UInt64) :
+    LeanSVM.Verify.PureM (requireDiscriminator acc disc err) := by
+  unfold requireDiscriminator LeanSVM.AccountView.readDataU64
+  exact LeanSVM.Verify.PureM.bind (LeanSVM.Verify.PureM.rawLoadU64 _)
+    (fun _ => LeanSVM.Verify.PureM.require _ _)
+
+theorem requireDiscriminator_ok (acc : LeanSVM.AccountView) (disc err : UInt64)
+    (s s' : LeanSVM.SvmState)
+    (h : requireDiscriminator acc disc err s = .ok () s') :
+    s.readU64 (acc + LeanSVM.ABI.accDataOffset) = disc := by
+  unfold requireDiscriminator LeanSVM.AccountView.readDataU64 LeanSVM.rawLoadU64
+    LeanSVM.SolanaM.require at h
+  dsimp only [bind, LeanSVM.SolanaM.bind] at h
+  by_cases heq : s.readU64 (acc + (LeanSVM.ABI.accDataOffset + 0)) = disc
+  · simpa using heq
+  · have hF : (s.readU64 (acc + (LeanSVM.ABI.accDataOffset + 0)) == disc) = false :=
+      beq_false_of_ne heq
+    rw [hF] at h; simp [LeanSVM.SolanaM.fail] at h
+
+theorem requireHasOne_pure (acc : LeanSVM.AccountView) (fieldOff : UInt64)
+    (target : LeanSVM.AccountView) (err : UInt64) :
+    LeanSVM.Verify.PureM (requireHasOne acc fieldOff target err) := by
+  unfold requireHasOne
+  exact LeanSVM.Verify.PureM.bind (LeanSVM.Verify.PureM.pubkeyEq _ _)
+    (fun _ => LeanSVM.Verify.PureM.require _ _)
+
+theorem requireHasOne_ok (acc : LeanSVM.AccountView) (fieldOff : UInt64)
+    (target : LeanSVM.AccountView) (err : UInt64) (s s' : LeanSVM.SvmState)
+    (h : requireHasOne acc fieldOff target err s = .ok () s') :
+    LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.dataPtr acc + fieldOff) =
+      LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.keyPtr target) := by
+  unfold requireHasOne at h
+  dsimp only [bind, LeanSVM.SolanaM.bind] at h
+  cases hpe : LeanSVM.pubkeyEq (LeanSVM.AccountView.dataPtr acc + fieldOff)
+      (LeanSVM.AccountView.keyPtr target) s with
+  | err _ _ => rw [hpe] at h; cases h
+  | ok b sb =>
+    rw [hpe] at h; dsimp only at h
+    have hspec := (LeanSVM.Verify.pubkeyEq_ok_iff _ _ b s sb).mp hpe
+    rw [hspec.2] at h
+    cases b
+    · unfold LeanSVM.SolanaM.require at h; simp [LeanSVM.SolanaM.fail] at h
+    · exact of_decide_eq_true (by simpa using hspec.1.symm)
+
+
 end Geppetto.Anchor
+
+/-! ### 4. Variadic `anchor_accounts` Macro (Arbitrary N Accounts -> Validator + IDL + Proof) -/
+
+declare_syntax_cat anchor_attr
+syntax "@mut" : anchor_attr
+syntax "@signer" : anchor_attr
+syntax "@owner" : anchor_attr
+syntax "@empty" : anchor_attr
+syntax "@sysProg" : anchor_attr
+syntax "@tokProg" : anchor_attr
+syntax "@size " term : anchor_attr
+syntax "@disc " term : anchor_attr
+syntax "@has_one " ident term : anchor_attr
+
+declare_syntax_cat anchor_field
+syntax ident ":" "[" anchor_attr,* "]" : anchor_field
+
+syntax "anchor_accounts " ident "(" ident ")" " where " anchor_field* : command
+
+open Lean in
+macro_rules
+  | `(anchor_accounts $ctx:ident ($progId:ident) where $fields:anchor_field*) => do
+    let mut fieldIds : Array Ident := #[]
+    let mut idlTerms : Array (TSyntax `term) := #[]
+    let mut checks : Array (TSyntax `term × TSyntax `term × TSyntax `term × TSyntax `term) := #[]
+
+    for fld in fields do
+      match fld with
+      | `(anchor_field| $acc:ident : [$attrs,*]) =>
+        fieldIds := fieldIds.push acc
+        let mut isMut := false
+        let mut isSig := false
+        for attr in attrs.getElems do
+          match attr with
+          | `(anchor_attr| @mut) =>
+            isMut := true
+            checks := checks.push (
+              ← `(Geppetto.AccountView.requireWritable $acc Geppetto.ProgramError.invalidAccountData),
+              ← `(Geppetto.Verify.requireWritable_pure $acc Geppetto.ProgramError.invalidAccountData),
+              ← `(fun s s' h => (Geppetto.Verify.requireWritable_ok_iff $acc Geppetto.ProgramError.invalidAccountData s s').mp h |>.2),
+              ← `(fun (s : LeanSVM.SvmState) => s.readU8 ($acc + LeanSVM.ABI.accIsWritableOffset) ≠ 0)
+            )
+          | `(anchor_attr| @signer) =>
+            isSig := true
+            checks := checks.push (
+              ← `(Geppetto.AccountView.requireSigner $acc Geppetto.ProgramError.missingRequiredSignature),
+              ← `(Geppetto.Verify.requireSigner_pure $acc Geppetto.ProgramError.missingRequiredSignature),
+              ← `(fun s s' h => (Geppetto.Verify.requireSigner_ok_iff $acc Geppetto.ProgramError.missingRequiredSignature s s').mp h |>.2),
+              ← `(fun (s : LeanSVM.SvmState) => s.readU8 ($acc + LeanSVM.ABI.accIsSignerOffset) ≠ 0)
+            )
+          | `(anchor_attr| @owner) =>
+            checks := checks.push (
+              ← `(Geppetto.AccountView.requireOwner $acc $progId Geppetto.ProgramError.illegalOwner),
+              ← `(Geppetto.Verify.requireOwner_pure $acc $progId Geppetto.ProgramError.illegalOwner),
+              ← `(fun s s' h => (Geppetto.Verify.requireOwner_ok_iff $acc $progId Geppetto.ProgramError.illegalOwner s s').mp h |>.2),
+              ← `(fun (s : LeanSVM.SvmState) => LeanSVM.Verify.readPubkey s ($acc + LeanSVM.ABI.accOwnerOffset) = LeanSVM.Verify.readPubkey s $progId)
+            )
+          | `(anchor_attr| @empty) =>
+            checks := checks.push (
+              ← `(Geppetto.AccountView.requireEmpty $acc Geppetto.ProgramError.accountAlreadyInitialized),
+              ← `(Geppetto.Verify.requireEmpty_pure $acc Geppetto.ProgramError.accountAlreadyInitialized),
+              ← `(fun s s' h => Geppetto.Verify.requireEmpty_ok $acc Geppetto.ProgramError.accountAlreadyInitialized s s' h),
+              ← `(fun (s : LeanSVM.SvmState) => s.readU64 ($acc + LeanSVM.ABI.accDataLenOffset) = 0 ∧ s.readU64 ($acc + LeanSVM.ABI.accLamportsOffset) = 0)
+            )
+          | `(anchor_attr| @size $sz:term) =>
+            checks := checks.push (
+              ← `(Geppetto.AccountView.requireDataLen $acc $sz Geppetto.ProgramError.accountDataTooSmall),
+              ← `(Geppetto.Verify.requireDataLen_pure $acc $sz Geppetto.ProgramError.accountDataTooSmall),
+              ← `(fun s s' h => (Geppetto.Verify.requireDataLen_ok_iff $acc $sz Geppetto.ProgramError.accountDataTooSmall s s').mp h |>.2),
+              ← `(fun (s : LeanSVM.SvmState) => s.readU64 ($acc + LeanSVM.ABI.accDataLenOffset) = $sz)
+            )
+          | `(anchor_attr| @disc $d:term) =>
+            checks := checks.push (
+              ← `(Geppetto.Anchor.requireDiscriminator $acc $d Geppetto.ProgramError.invalidAccountData),
+              ← `(Geppetto.Anchor.requireDiscriminator_pure $acc $d Geppetto.ProgramError.invalidAccountData),
+              ← `(fun s s' h => Geppetto.Anchor.requireDiscriminator_ok $acc $d Geppetto.ProgramError.invalidAccountData s s' h),
+              ← `(fun (s : LeanSVM.SvmState) => s.readU64 ($acc + LeanSVM.ABI.accDataOffset) = $d)
+            )
+          | `(anchor_attr| @has_one $tgt:ident $off:term) =>
+            checks := checks.push (
+              ← `(Geppetto.Anchor.requireHasOne $tgt $off $acc Geppetto.ProgramError.missingRequiredSignature),
+              ← `(Geppetto.Anchor.requireHasOne_pure $tgt $off $acc Geppetto.ProgramError.missingRequiredSignature),
+              ← `(fun s s' h => Geppetto.Anchor.requireHasOne_ok $tgt $off $acc Geppetto.ProgramError.missingRequiredSignature s s' h),
+              ← `(fun (s : LeanSVM.SvmState) => LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.dataPtr $tgt + $off) = LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.keyPtr $acc))
+            )
+          | `(anchor_attr| @sysProg) =>
+            checks := checks.push (
+              ← `(Geppetto.System.checkProgram $acc),
+              ← `(LeanSVM.Verify.PureM.checkSystemProg $acc),
+              ← `(fun _ _ _ => True.intro),
+              ← `(fun (_ : LeanSVM.SvmState) => True)
+            )
+          | `(anchor_attr| @tokProg) =>
+            checks := checks.push (
+              ← `(Geppetto.Token.checkProgramOr2022 $acc),
+              ← `(LeanSVM.Verify.PureM.checkTokenOr2022Prog $acc),
+              ← `(fun _ _ _ => True.intro),
+              ← `(fun (_ : LeanSVM.SvmState) => True)
+            )
+          | _ => Macro.throwUnsupported
+        let accStr := Lean.quote acc.getId.toString
+        let wBool := if isMut then mkIdent `true else mkIdent `false
+        let sBool := if isSig then mkIdent `true else mkIdent `false
+        idlTerms := idlTerms.push (← `({ name := $accStr, writable := $wBool, signer := $sBool }))
+      | _ => Macro.throwUnsupported
+
+    let idlId := Lean.mkIdent (ctx.getId ++ `idlAccounts)
+    let valId := Lean.mkIdent (ctx.getId ++ `validate)
+    let sndId := Lean.mkIdent (ctx.getId ++ `validate_sound)
+
+    let idlList ← `([$idlTerms,*])
+    let cmd1 ← `(def $idlId : List Geppetto.Anchor.Idl.IdlAccountMeta := $idlList)
+
+    let mut body : TSyntax `term ← `(LeanSVM.SolanaM.pure ())
+    for (chk, _, _, _) in checks.reverse do
+      body ← `($chk >>= fun _ => $body)
+    let mut fnTerm : TSyntax `term ← `(fun ($progId : LeanSVM.Ptr) => $body)
+    for fid in fieldIds.reverse do
+      fnTerm ← `(fun ($fid : LeanSVM.AccountView) => $fnTerm)
+
+    let mut fnTy : TSyntax `term ← `(LeanSVM.Ptr → LeanSVM.SolanaM Unit)
+    for _ in fieldIds do
+      fnTy ← `(LeanSVM.AccountView → $fnTy)
+    let cmd2 ← `(@[inline] def $valId : $fnTy := $fnTerm)
+
+    let mut propBody : TSyntax `term ← `(s' = s)
+    for (_, _, _, prp) in checks.reverse do
+      propBody ← `(($prp s) ∧ $propBody)
+
+    let mut callTerm : TSyntax `term := valId
+    for fid in fieldIds do
+      callTerm ← `($callTerm $fid)
+    callTerm ← `($callTerm $progId)
+
+    let mut stmtTy : TSyntax `term ←
+      `(∀ (s s' : LeanSVM.SvmState), $callTerm s = .ok () s' → $propBody)
+    stmtTy ← `(∀ ($progId : LeanSVM.Ptr), $stmtTy)
+    for fid in fieldIds.reverse do
+      stmtTy ← `(∀ ($fid : LeanSVM.AccountView), $stmtTy)
+
+    let mut peelStmts : Array (TSyntax `tactic) := #[]
+    for fid in fieldIds do
+      peelStmts := peelStmts.push (← `(tactic| intro $fid:term))
+    peelStmts := peelStmts.push (← `(tactic| intro $progId:term s s' h))
+    peelStmts := peelStmts.push (← `(tactic| unfold $valId at h))
+    for (_, hp, hs, _) in checks do
+      peelStmts := peelStmts.push (← `(tactic| rcases Geppetto.Verify.seq_unit_ok $hp $hs h with ⟨hStep, h⟩))
+      peelStmts := peelStmts.push (← `(tactic| refine ⟨hStep, ?_⟩))
+    peelStmts := peelStmts.push (← `(tactic| exact (LeanSVM.Verify.pure_ok_iff () () s s').mp h |>.2))
+
+    let cmd3 ← `(
+      theorem $sndId : $stmtTy := by
+        $peelStmts*
+    )
+    return mkNullNode #[cmd1, cmd2, cmd3]

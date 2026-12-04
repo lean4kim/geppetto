@@ -241,4 +241,42 @@ theorem close_requires_writable_and_no_overflow (target recipient : LeanSVM.Acco
         have hspec := (LeanSVM.Verify.checkedAdd64_ok_iff _ _ newRec s sadd).mp hadd
         exact ⟨hWt, hWr, hspec.1⟩
 
+
+/-! ### 4. Composable `seq_unit_ok` Combinator for Variadic Context Proofs -/
+
+theorem seq_unit_ok {m1 m2 : SolanaM Unit} {P : SvmState → Prop}
+    (hp : PureM m1)
+    (hs : ∀ s s', m1 s = .ok () s' → P s)
+    {s s' : SvmState} (h : (m1 >>= fun _ => m2) s = .ok () s') :
+    P s ∧ m2 s = .ok () s' := by
+  change SolanaM.bind m1 (fun _ => m2) s = .ok () s' at h
+  unfold SolanaM.bind at h
+  cases hm1 : m1 s with
+  | err _ _ => rw [hm1] at h; cases h
+  | ok u s1 =>
+    rw [hm1] at h
+    have hs1 : s1 = s := hp s u s1 hm1
+    rw [hs1] at hm1 h
+    exact ⟨hs s s hm1, h⟩
+
+theorem requireEmpty_pure (acc : LeanSVM.AccountView) (err : UInt64) :
+    PureM (Geppetto.AccountView.requireEmpty acc err) := by
+  unfold AccountView.requireEmpty LeanSVM.AccountView.dataLen LeanSVM.AccountView.lamports
+  exact PureM.bind (PureM.rawLoadU64 _) (fun _ =>
+    PureM.bind (PureM.rawLoadU64 _) (fun _ => PureM.require _ _))
+
+theorem requireEmpty_ok (acc : LeanSVM.AccountView) (err : UInt64) (s s' : SvmState)
+    (h : AccountView.requireEmpty acc err s = .ok () s') :
+    s.readU64 (acc + ABI.accDataLenOffset) = 0 ∧
+    s.readU64 (acc + ABI.accLamportsOffset) = 0 := by
+  unfold AccountView.requireEmpty LeanSVM.AccountView.dataLen LeanSVM.AccountView.lamports at h
+  dsimp only [bind, SolanaM.bind] at h
+  unfold LeanSVM.rawLoadU64 SolanaM.require at h
+  dsimp only at h
+  by_cases hok : (s.readU64 (acc + ABI.accDataLenOffset) == 0 &&
+      s.readU64 (acc + ABI.accLamportsOffset) == 0) = true
+  · simp only [Bool.and_eq_true, beq_iff_eq] at hok
+    exact hok
+  · rw [Bool.eq_false_iff.mpr hok] at h; simp [SolanaM.fail] at h
+
 end Geppetto.Verify

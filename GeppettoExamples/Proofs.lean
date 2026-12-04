@@ -217,7 +217,7 @@ theorem anchor_counter_increment_security (counter authority : LeanSVM.AccountVi
   | err _ _ => rw [hv] at h; cases h
   | ok _ sv =>
     rcases (GeppettoExamples.AnchorCounter.UpdateCounter.validate_sound counter authority progId s sv hv)
-      with ⟨_, hWrt, hOwn, hLen, hDisc, hSig, hAuth⟩
+      with ⟨hWrt, hOwn, hLen, hDisc, hSig, hAuth, _⟩
     exact ⟨hWrt, hOwn, hLen, hDisc, hSig, hAuth⟩
 
 end GeppettoExamples.Proofs

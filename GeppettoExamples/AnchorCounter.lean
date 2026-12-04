@@ -21,8 +21,13 @@ abbrev IX_INIT : UInt64 := 0x0100000000000001
 abbrev IX_INC  : UInt64 := 0x0100000000000002
 abbrev IX_DEC  : UInt64 := 0x0100000000000003
 
-anchor_init_ctx InitCounter (counter, authority, COUNTER_SIZE)
-anchor_update_ctx UpdateCounter (counter, authority, COUNTER_SIZE, ACCOUNT_DISC, OFF_AUTH)
+anchor_accounts InitCounter (progId) where
+  counter   : [@mut, @owner, @size COUNTER_SIZE]
+  authority : [@signer]
+
+anchor_accounts UpdateCounter (progId) where
+  counter   : [@mut, @owner, @size COUNTER_SIZE, @disc ACCOUNT_DISC]
+  authority : [@signer, @has_one counter OFF_AUTH]
 
 /-- Anchor-compatible JSON IDL definition using macro-generated `idlAccounts`. -/
 def idlSpec : IdlSpec :=
