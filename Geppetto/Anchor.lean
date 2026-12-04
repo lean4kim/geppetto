@@ -369,6 +369,7 @@ syntax "@token_authority" ident : anchor_attr
 syntax "@size " term : anchor_attr
 syntax "@disc " term : anchor_attr
 syntax "@has_one " ident term : anchor_attr
+syntax "@key_eq " ident term : anchor_attr
 
 declare_syntax_cat anchor_field
 syntax ident ":" "[" anchor_attr,* "]" : anchor_field
@@ -452,6 +453,14 @@ macro_rules
               ← `(fun s s' h => Geppetto.Anchor.requireHasOne_ok $tgt $off $acc Geppetto.ProgramError.missingRequiredSignature s s' h),
               ← `(fun (s : LeanSVM.SvmState) => LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.dataPtr $tgt + $off) = LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.keyPtr $acc))
             )
+          | `(anchor_attr| @key_eq $tgt:ident $off:term) =>
+            hasOneTargets := hasOneTargets.push (attr, tgt.getId)
+            checks := checks.push (
+              ← `(Geppetto.Anchor.requireHasOne $tgt $off $acc Geppetto.ProgramError.invalidAccountData),
+              ← `(Geppetto.Anchor.requireHasOne_pure $tgt $off $acc Geppetto.ProgramError.invalidAccountData),
+              ← `(fun s s' h => Geppetto.Anchor.requireHasOne_ok $tgt $off $acc Geppetto.ProgramError.invalidAccountData s s' h),
+              ← `(fun (s : LeanSVM.SvmState) => LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.dataPtr $tgt + $off) = LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.keyPtr $acc))
+            )
           | `(anchor_attr| @sysProg) =>
             isProg := true
             checks := checks.push (
@@ -470,6 +479,12 @@ macro_rules
             )
           | `(anchor_attr| @token_mint $mintAcc:ident) =>
             checks := checks.push (
+              ← `(Geppetto.Token.requireAccountInitialized $acc),
+              ← `(Geppetto.Verify.requireAccountInitialized_pure $acc),
+              ← `(fun _ _ _ => True.intro),
+              ← `(fun (_ : LeanSVM.SvmState) => True)
+            )
+            checks := checks.push (
               ← `(Geppetto.Anchor.requireHasOne $acc 0 $mintAcc Geppetto.ProgramError.invalidAccountData),
               ← `(Geppetto.Anchor.requireHasOne_pure $acc 0 $mintAcc Geppetto.ProgramError.invalidAccountData),
               ← `(fun s s' h => Geppetto.Anchor.requireHasOne_ok $acc 0 $mintAcc Geppetto.ProgramError.invalidAccountData s s' h),
@@ -477,12 +492,18 @@ macro_rules
             )
           | `(anchor_attr| @token_authority $ownerAcc:ident) =>
             checks := checks.push (
+              ← `(Geppetto.Token.requireAccountInitialized $acc),
+              ← `(Geppetto.Verify.requireAccountInitialized_pure $acc),
+              ← `(fun _ _ _ => True.intro),
+              ← `(fun (_ : LeanSVM.SvmState) => True)
+            )
+            checks := checks.push (
               ← `(Geppetto.Anchor.requireHasOne $acc 32 $ownerAcc Geppetto.ProgramError.missingRequiredSignature),
               ← `(Geppetto.Anchor.requireHasOne_pure $acc 32 $ownerAcc Geppetto.ProgramError.missingRequiredSignature),
               ← `(fun s s' h => Geppetto.Anchor.requireHasOne_ok $acc 32 $ownerAcc Geppetto.ProgramError.missingRequiredSignature s s' h),
               ← `(fun (s : LeanSVM.SvmState) => LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.dataPtr $acc + 32) = LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.keyPtr $ownerAcc))
             )
-          | stx => Macro.throwErrorAt stx "unknown anchor_accounts attribute; expected one of: @mut, @signer, @owner, @empty, @size <n>, @disc <u64>, @has_one <acc> <off>, @token_mint <mintAcc>, @token_authority <ownerAcc>, @sysProg, @tokProg"
+          | stx => Macro.throwErrorAt stx "unknown anchor_accounts attribute; expected one of: @mut, @signer, @owner, @empty, @size <n>, @disc <u64>, @has_one <acc> <off>, @key_eq <acc> <off>, @token_mint <mintAcc>, @token_authority <ownerAcc>, @sysProg, @tokProg"
         -- Compile-time safety rails
         if hasDisc && !hasOwner then
           Macro.throwErrorAt acc "safety error: @disc requires @owner on the same account (prevents fake-owner spoofing)"

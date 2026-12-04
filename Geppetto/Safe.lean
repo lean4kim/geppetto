@@ -12,6 +12,7 @@ import Geppetto.Error
 import Geppetto.AccountView
 import Geppetto.System
 import Geppetto.Token
+import Geppetto.Pda
 
 namespace Geppetto.Safe
 
@@ -53,6 +54,11 @@ structure TokenProgView where
 
 /-- An `AccountView` verified to be owned by `progId` with exact byte length. -/
 structure OwnedView where
+  private mk ::
+  raw : AccountView
+
+/-- An `AccountView` verified to be a PDA derived from `progId` (distinct from `OwnedView`). -/
+structure PdaView where
   private mk ::
   raw : AccountView
 
@@ -100,6 +106,18 @@ structure OwnedView where
   Geppetto.AccountView.requireDataLen acc space
   return ⟨acc⟩
 
+@[inline] def checkPda2 (acc : AccountView) (progIdPtr s0Ptr : Ptr) (s0Len : UInt64)
+    (s1Ptr : Ptr) (s1Len : UInt64) (bump : UInt8) : SolanaM PdaView := do
+  Geppetto.AccountView.requireNonDup acc
+  Geppetto.Pda.requirePda2 (LeanSVM.AccountView.keyPtr acc) progIdPtr s0Ptr s0Len s1Ptr s1Len bump
+  return ⟨acc⟩
+
+@[inline] def checkPda3 (acc : AccountView) (progIdPtr s0Ptr : Ptr) (s0Len : UInt64)
+    (s1Ptr : Ptr) (s1Len : UInt64) (s2Ptr : Ptr) (s2Len : UInt64) (bump : UInt8) : SolanaM PdaView := do
+  Geppetto.AccountView.requireNonDup acc
+  Geppetto.Pda.requirePda3 (LeanSVM.AccountView.keyPtr acc) progIdPtr s0Ptr s0Len s1Ptr s1Len s2Ptr s2Len bump
+  return ⟨acc⟩
+
 /-! ### Capability-Enforced CPIs (Impossible to Call Without Verified Capabilities) -/
 
 /-- Type-safe System transfer: requires verified `SystemProgView`, `MutSignerView`, and `WritableView`. -/
@@ -144,5 +162,16 @@ structure OwnedView where
 @[inline] def tokenCloseAccount (tokProg : TokenProgView) (account dest : WritableView)
     (authority : AccountView) (signersPtr signersLen : UInt64 := 0) : SolanaM Unit :=
   Geppetto.Token.closeAccountExec tokProg.raw account.raw dest.raw authority signersPtr signersLen
+
+/-- Type-safe PDA-signed `TransferChecked` requiring a verified `PdaView` authority. -/
+@[inline] def tokenTransferCheckedPda (tokProg : TokenProgView) (source : WritableView)
+    (mint : AccountView) (dest : WritableView) (pdaAuthority : PdaView)
+    (amount : UInt64) (decimals : UInt8) (signersPtr signersLen : UInt64) : SolanaM Unit :=
+  Geppetto.Token.transferCheckedSigned tokProg.raw source.raw mint dest.raw pdaAuthority.raw amount decimals signersPtr signersLen
+
+/-- Type-safe PDA-signed `MintTo` requiring a verified `PdaView` mint authority. -/
+@[inline] def tokenMintToPda (tokProg : TokenProgView) (mint dest : WritableView)
+    (pdaAuthority : PdaView) (amount : UInt64) (signersPtr signersLen : UInt64) : SolanaM Unit :=
+  Geppetto.Token.mintToExec tokProg.raw mint.raw dest.raw pdaAuthority.raw amount signersPtr signersLen
 
 end Geppetto.Safe

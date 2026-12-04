@@ -5,6 +5,13 @@
     - tag 1: Deposit(amountA: u64, amountB: u64, minLp: u64) — transfers A & B, mints LP
     - tag 2: Swap(amountIn: u64, minOut: u64, aToB: u8) — constant-product swap with fee
     - tag 3: Withdraw(lpAmount: u64, minA: u64, minB: u64) — burns LP, withdraws A & B
+
+  Lifecycle policy:
+    - `Initialize` and the first `Deposit` should be bundled in one atomic transaction; any tokens
+      sent to vaults before bootstrap accrue to the first LP depositor without blocking bootstrap.
+    - Once `bootstrapped == 1`, `Deposit` cannot re-enter bootstrap even if all LP tokens are
+      burned externally via SPL Token; `Swap` remains active while `bootstrapped != 0` and both
+      reserves are positive.
 -/
 import Geppetto
 

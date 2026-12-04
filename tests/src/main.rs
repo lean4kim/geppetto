@@ -1122,9 +1122,11 @@ fn test_security_regressions() {
         let (pool, bump) =
             Address::find_program_address(&[b"pool", mint_a.as_ref(), mint_b.as_ref()], &prog_id);
         let lp_mint = create_spl_mint(&mut svm, &pool, 6);
-        // Large preexisting donation (100e9 > dep_amt) must NOT block bootstrap
+        // Large preexisting donations on BOTH vaults (so resA > 0 && resB > 0 before bootstrap):
+        // - pre-bootstrap swap must still fail specifically due to `bootstrapped == 0`
+        // - first deposit must still succeed without donation DoS
         let vault_a = create_spl_token_account(&mut svm, &mint_a, &pool, 100_000_000_000);
-        let vault_b = create_spl_token_account(&mut svm, &mint_b, &pool, 0);
+        let vault_b = create_spl_token_account(&mut svm, &mint_b, &pool, 100_000_000_000);
 
         let mut init_d = vec![0u8];
         init_d.extend_from_slice(&30u64.to_le_bytes());
