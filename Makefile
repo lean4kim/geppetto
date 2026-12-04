@@ -1,4 +1,4 @@
-.PHONY: check build test proofs bench idl clean
+.PHONY: check build test proofs bench idl example new clean
 
 ELAN_BIN := $(HOME)/.elan/bin
 LAKE := $(ELAN_BIN)/lake
@@ -81,6 +81,16 @@ bench: build
 
 idl: check
 	$(LAKE) env lean --run scripts/ExportIdl.lean
+
+example:
+	@test -n "$(MODULE)" || (echo "Usage: make example MODULE=Counter OUT=counter.so" && exit 1)
+	mkdir -p build
+	$(LAKE) build GeppettoExamples.$(MODULE)
+	$(LAKE) exe lean-svm build GeppettoExamples.$(MODULE) GeppettoExamples.$(MODULE).entrypoint -o build/$(or $(OUT),$(MODULE).so)
+
+new:
+	@test -n "$(NAME)" || (echo "Usage: make new NAME=MyProgram" && exit 1)
+	bash scripts/new-program.sh $(NAME)
 
 clean:
 	rm -rf build/

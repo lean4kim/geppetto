@@ -1,0 +1,43 @@
+name: Geppetto CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install elan & Lean toolchain
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> $GITHUB_PATH
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo & Lake
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo
+            tests/target
+            .lake
+          key: ${{ runner.os }}-geppetto-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'tests/Cargo.lock') }}
+
+      - name: Run Lean proofs & axiom audit (0 sorryAx)
+        run: make proofs
+
+      - name: Export & validate Anchor JSON IDL
+        run: |
+          make idl
+          python3 -m json.tool idl/anchor_counter.json > /dev/null
+
+      - name: Compile all sBPF v3 .so binaries & run LiteSVM tests
+        run: make test
+
+      - name: Run LiteSVM CU & binary-size benchmarks
+        run: make bench

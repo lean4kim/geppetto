@@ -23,18 +23,22 @@ A zero-dependency, zero-heap, **Pinocchio-inspired** Solana program framework in
 | `Geppetto.System` | `pinocchio-system` | `createAccount`, `transfer`, `transferSigned`, `createPdaAccount` |
 | `Geppetto.Token` | `pinocchio-token` | Zero-copy `Mint`/`TokenAccount` readers + `transfer`, `transferChecked`, `transferCheckedSigned`, `closeAccountExec`, `initializeAccount3` |
 | `Geppetto.Ata` | `pinocchio-associated-token-account` | `create`, `createIdempotent` |
+| `Geppetto.Sysvar` | `Sysvar` (`Clock`) | `Clock.slot`, `Clock.unixTimestamp` |
 | `Geppetto.Log` | `pinocchio-log` | `msg`, `log64`, `computeUnits`, `setReturnData` |
-| `Geppetto.Verify` | *(Lean 4)* | `PureM`, `slice_readU*`, `require*_ok_iff` specs |
-| `Geppetto.Anchor` | *(Optional Anchor flavor)* | 8-byte discriminators, `requireAccount`, `requireHasOne`, `splitIx` |
+| `Geppetto.Verify` | *(Lean 4)* | `PureM`, `slice_readU*`, `require*_ok_iff`, `transferLamports_spec`, `close_*` |
+| `Geppetto.Anchor` | *(Optional Anchor flavor)* | Declarative macros, 8-byte discriminators, JSON IDL export (`Geppetto.Anchor.Idl`) |
 
 ## Fast Local Dev Loop
 
 ```sh
 make check    # Incremental Lean typecheck + proof check
-make build    # Compile all 10 example sBPF v3 .so binaries to build/
-make test     # Run all 10 LiteSVM integration tests
+make build    # Compile all 12 example sBPF v3 .so binaries to build/
+make example MODULE=Counter OUT=counter.so  # Fast single-example sBPF build
+make test     # Run all 12 LiteSVM integration tests
 make proofs   # Run Lean axiom audit (0 sorryAx)
+make idl      # Export Anchor JSON IDL -> idl/anchor_counter.json
 make bench    # Run LiteSVM CU & binary-size benchmarks -> BENCHMARKS.md
+make new NAME=MyProgram  # Scaffold a new Geppetto program
 ```
 
 See [BENCHMARKS.md](BENCHMARKS.md) for measured CU and `.so` binary sizes across all 10 examples.
