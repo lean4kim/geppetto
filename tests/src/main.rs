@@ -737,6 +737,38 @@ fn test_amm() {
     );
 }
 
+fn test_token2022_transfer() {
+    let mut svm = LiteSVM::new();
+    let prog_id = Address::new_unique();
+    load_so(&mut svm, prog_id, "token_transfer.so");
+
+    let auth = new_funded_account(&mut svm, 1_000_000_000);
+    let mint = create_token2022_mint(&mut svm, &auth.pubkey(), 6);
+    let src = create_token2022_account(&mut svm, &mint, &auth.pubkey(), 500_000);
+    let dst = create_token2022_account(&mut svm, &mint, &Address::new_unique(), 0);
+
+    let cu = send_ix(
+        &mut svm,
+        &auth,
+        &[&auth],
+        Instruction::new_with_bytes(
+            prog_id,
+            &125_000u64.to_le_bytes(),
+            vec![
+                AccountMeta::new(src, false),
+                AccountMeta::new_readonly(mint, false),
+                AccountMeta::new(dst, false),
+                AccountMeta::new_readonly(auth.pubkey(), true),
+                AccountMeta::new_readonly(token_2022_program_id(), false),
+            ],
+        ),
+    )
+    .expect("token-2022 transfer_checked");
+    assert_eq!(read_token_amount(&svm, &src), 375_000);
+    assert_eq!(read_token_amount(&svm, &dst), 125_000);
+    println!("[PASS] token2022_transfer ({} CUs)", cu);
+}
+
 fn main() {
     test_hello_solana();
     test_checking_accounts();
@@ -751,5 +783,6 @@ fn main() {
     test_token_vault();
     test_mint_and_burn();
     test_amm();
-    println!("All 13 geppetto-tests passed!");
+    test_token2022_transfer();
+    println!("All 14 geppetto-tests passed!");
 }

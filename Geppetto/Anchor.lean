@@ -340,6 +340,8 @@ syntax "@owner" : anchor_attr
 syntax "@empty" : anchor_attr
 syntax "@sysProg" : anchor_attr
 syntax "@tokProg" : anchor_attr
+syntax "@token_mint" ident : anchor_attr
+syntax "@token_authority" ident : anchor_attr
 syntax "@size " term : anchor_attr
 syntax "@disc " term : anchor_attr
 syntax "@has_one " ident term : anchor_attr
@@ -428,6 +430,20 @@ macro_rules
               ← `(LeanSVM.Verify.PureM.checkTokenOr2022Prog $acc),
               ← `(fun _ _ _ => True.intro),
               ← `(fun (_ : LeanSVM.SvmState) => True)
+            )
+          | `(anchor_attr| @token_mint $mintAcc:ident) =>
+            checks := checks.push (
+              ← `(Geppetto.Anchor.requireHasOne $acc 0 $mintAcc Geppetto.ProgramError.invalidAccountData),
+              ← `(Geppetto.Anchor.requireHasOne_pure $acc 0 $mintAcc Geppetto.ProgramError.invalidAccountData),
+              ← `(fun s s' h => Geppetto.Anchor.requireHasOne_ok $acc 0 $mintAcc Geppetto.ProgramError.invalidAccountData s s' h),
+              ← `(fun (s : LeanSVM.SvmState) => LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.dataPtr $acc + 0) = LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.keyPtr $mintAcc))
+            )
+          | `(anchor_attr| @token_authority $ownerAcc:ident) =>
+            checks := checks.push (
+              ← `(Geppetto.Anchor.requireHasOne $acc 32 $ownerAcc Geppetto.ProgramError.missingRequiredSignature),
+              ← `(Geppetto.Anchor.requireHasOne_pure $acc 32 $ownerAcc Geppetto.ProgramError.missingRequiredSignature),
+              ← `(fun s s' h => Geppetto.Anchor.requireHasOne_ok $acc 32 $ownerAcc Geppetto.ProgramError.missingRequiredSignature s s' h),
+              ← `(fun (s : LeanSVM.SvmState) => LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.dataPtr $acc + 32) = LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.keyPtr $ownerAcc))
             )
           | _ => Macro.throwUnsupported
         let accStr := Lean.quote acc.getId.toString
