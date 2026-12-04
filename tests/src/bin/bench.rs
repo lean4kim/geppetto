@@ -366,6 +366,44 @@ fn main() {
         rows.push(BenchRow { example: "Escrow", instruction: "refund (Token + 2x Close)", so_bytes: sz, cus: cu_refund });
     }
 
+    // 10. AnchorCounter (optional Anchor flavor)
+    {
+        let mut svm = LiteSVM::new();
+        let prog_id = Address::new_unique();
+        let sz = load_so(&mut svm, prog_id, "anchor_counter.so");
+        let auth = new_funded_account(&mut svm, 1_000_000_000);
+        let counter = Keypair::new();
+        set_program_account(&mut svm, counter.pubkey(), prog_id, vec![0u8; 48], 1_000_000);
+
+        let ix_init: u64 = 0x0100000000000001;
+        let ix_inc: u64 = 0x0100000000000002;
+        let mut init_d = ix_init.to_le_bytes().to_vec();
+        init_d.extend_from_slice(&10u64.to_le_bytes());
+        let cu_init = send_ix(
+            &mut svm,
+            &auth,
+            &[&auth],
+            Instruction::new_with_bytes(
+                prog_id,
+                &init_d,
+                vec![AccountMeta::new(counter.pubkey(), false), AccountMeta::new_readonly(auth.pubkey(), true)],
+            ),
+        ).unwrap();
+        rows.push(BenchRow { example: "AnchorCounter", instruction: "initialize (8B disc)", so_bytes: sz, cus: cu_init });
+
+        let cu_inc = send_ix(
+            &mut svm,
+            &auth,
+            &[&auth],
+            Instruction::new_with_bytes(
+                prog_id,
+                &ix_inc.to_le_bytes(),
+                vec![AccountMeta::new(counter.pubkey(), false), AccountMeta::new_readonly(auth.pubkey(), true)],
+            ),
+        ).unwrap();
+        rows.push(BenchRow { example: "AnchorCounter", instruction: "increment (8B disc)", so_bytes: sz, cus: cu_inc });
+    }
+
     let mut md = String::new();
     md.push_str("# Geppetto Benchmarks (LiteSVM, sBPF v3)\n\n");
     md.push_str("Measured directly on compiled sBPF v3 `.so` binaries in `LiteSVM` (`0` heap allocations across every program).\n\n");

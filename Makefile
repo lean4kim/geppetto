@@ -12,7 +12,8 @@ EXAMPLES_SO := \
 	build/transfer_sol.so \
 	build/pda_rent_payer.so \
 	build/token_transfer.so \
-	build/escrow.so
+	build/escrow.so \
+	build/anchor_counter.so
 
 check:
 	$(LAKE) build Geppetto GeppettoExamples
@@ -54,6 +55,10 @@ build/token_transfer.so: GeppettoExamples/TokenTransfer.lean Geppetto/*.lean
 build/escrow.so: GeppettoExamples/Escrow.lean Geppetto/*.lean
 	mkdir -p build
 	$(LAKE) exe lean-svm build GeppettoExamples.Escrow GeppettoExamples.Escrow.entrypoint -o $@
+
+build/anchor_counter.so: GeppettoExamples/AnchorCounter.lean Geppetto/*.lean
+	mkdir -p build
+	$(LAKE) exe lean-svm build GeppettoExamples.AnchorCounter GeppettoExamples.AnchorCounter.entrypoint -o $@
 
 test: build
 	cargo run --release --manifest-path tests/Cargo.toml --bin geppetto-tests

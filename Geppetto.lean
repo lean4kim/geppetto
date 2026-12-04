@@ -10,6 +10,7 @@ import Geppetto.System
 import Geppetto.Token
 import Geppetto.Ata
 import Geppetto.Verify
+import Geppetto.Anchor
 
 namespace Geppetto
 

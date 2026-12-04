@@ -422,6 +422,54 @@ fn test_escrow() {
     );
 }
 
+fn test_anchor_counter() {
+    let mut svm = LiteSVM::new();
+    let prog_id = Address::new_unique();
+    load_so(&mut svm, prog_id, "anchor_counter.so");
+    let authority = new_funded_account(&mut svm, 1_000_000_000);
+    let counter = Keypair::new();
+    set_program_account(&mut svm, counter.pubkey(), prog_id, vec![0u8; 48], 1_000_000);
+
+    let ix_init: u64 = 0x0100000000000001;
+    let ix_inc: u64 = 0x0100000000000002;
+    let mut init_data = ix_init.to_le_bytes().to_vec();
+    init_data.extend_from_slice(&100u64.to_le_bytes());
+
+    let cu_init = send_ix(
+        &mut svm,
+        &authority,
+        &[&authority],
+        Instruction::new_with_bytes(
+            prog_id,
+            &init_data,
+            vec![
+                AccountMeta::new(counter.pubkey(), false),
+                AccountMeta::new_readonly(authority.pubkey(), true),
+            ],
+        ),
+    )
+    .expect("anchor_counter init");
+
+    let cu_inc = send_ix(
+        &mut svm,
+        &authority,
+        &[&authority],
+        Instruction::new_with_bytes(
+            prog_id,
+            &ix_inc.to_le_bytes(),
+            vec![
+                AccountMeta::new(counter.pubkey(), false),
+                AccountMeta::new_readonly(authority.pubkey(), true),
+            ],
+        ),
+    )
+    .expect("anchor_counter inc");
+
+    let acc = svm.get_account(&counter.pubkey()).unwrap();
+    assert_eq!(u64::from_le_bytes(acc.data[8..16].try_into().unwrap()), 101);
+    println!("[PASS] anchor_counter (init: {} CUs, inc: {} CUs)", cu_init, cu_inc);
+}
+
 fn main() {
     test_hello_solana();
     test_checking_accounts();
@@ -432,5 +480,6 @@ fn main() {
     test_pda_rent_payer();
     test_token_transfer();
     test_escrow();
-    println!("All 9 geppetto-tests passed!");
+    test_anchor_counter();
+    println!("All 10 geppetto-tests passed!");
 }

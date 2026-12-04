@@ -9,6 +9,7 @@ import GeppettoExamples.PdaRentPayer
 import GeppettoExamples.TokenTransfer
 import GeppettoExamples.Escrow
 import GeppettoExamples.Proofs
+import GeppettoExamples.AnchorCounter
 
 namespace GeppettoExamples
 end GeppettoExamples

@@ -18,3 +18,5 @@ Measured directly on compiled sBPF v3 `.so` binaries in `LiteSVM` (`0` heap allo
 | `Escrow` | `make (PDA + Token CPI)` | 11960 | 5432 |
 | `Escrow` | `take (2x Token + 2x Close)` | 11960 | 5105 |
 | `Escrow` | `refund (Token + 2x Close)` | 11960 | 3747 |
+| `AnchorCounter` | `initialize (8B disc)` | 2584 | 93 |
+| `AnchorCounter` | `increment (8B disc)` | 2584 | 104 |
