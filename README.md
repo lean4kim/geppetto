@@ -5,7 +5,8 @@ A zero-dependency, zero-heap, **Pinocchio-inspired** Solana program framework in
 ## Philosophy (Modeled After `anza-xyz/pinocchio`)
 
 - **Zero heap, zero copy:** Direct `AccountView` reads/writes over Agave's raw input buffer — no allocator, no Borsh heap copies.
-- **Modular packages:** Core primitives (`Geppetto.{Error, AccountView, Entrypoint, Slice, Log, Pda, Cpi, Layout, Math}`) separated from protocol CPIs (`Geppetto.System`, `Geppetto.Token`, `Geppetto.Ata`).
+- **Modular packages:** Core primitives (`Geppetto.{Error, AccountView, Safe, Entrypoint, Slice, Log, Pda, Cpi, Layout, Math}`) separated from protocol CPIs (`Geppetto.System`, `Geppetto.Token`, `Geppetto.Ata`).
+- **Zero-CU capability safety (`Geppetto.Safe`):** Private-constructor capability views (`SignerView`, `WritableView`, `MutSignerView`, `EmptyView`, `SystemProgView`, `TokenProgView`, `OwnedView`) make missing signer, writable, empty, or program-ID checks a Lean compile error while erasing to `UInt64` at sBPF codegen time.
 - **Explicit, predictable sBPF:** What you write is what compiles — minimal CU consumption and tiny `.so` binaries (`552 B` – `16.9 KB`).
 - **Verification-first:** Core checks, readers, writers, and math ship with `SolanaM` specification lemmas and O(1) `solana_vc` / `solana_bind` tactics in `Geppetto.Verify`, enabling `0 sorryAx` security and post-state proofs (`GeppettoExamples/Proofs.lean`).
 - **Optional Anchor flavor (`Geppetto.Anchor`):** Variadic `anchor_accounts` (with `@mut`, `@signer`, `@owner`, `@size`, `@disc`, `@has_one`, `@token_mint`, `@token_authority`), kernel-evaluable SHA-256 discriminators (`anchor_ix_disc!`, `anchor_acc_disc!`), `anchor_dispatch`, and JSON IDL export (`Geppetto.Anchor.Idl`) — without losing zero-heap performance.
@@ -16,10 +17,11 @@ A zero-dependency, zero-heap, **Pinocchio-inspired** Solana program framework in
 | :--- | :--- | :--- |
 | `Geppetto.Error` | `ProgramError` | Standard Solana error codes + `custom` |
 | `Geppetto.AccountView` | `AccountView` | `requireSigner`, `requireWritable`, `requireOwner`, `requireDataLen`, `requireEmpty`, `transferLamports`, `close` |
-| `Geppetto.Entrypoint` | `program_entrypoint!` / `lazy` | `lazyHeader`, `splitTag1`, `splitTag8` |
+| `Geppetto.Safe` | Type-state capability views | Zero-CU `SignerView`, `WritableView`, `MutSignerView`, `EmptyView`, `SystemProgView`, `TokenProgView`, `OwnedView` + capability-enforced CPIs |
+| `Geppetto.Entrypoint` | `program_entrypoint!` / `lazy` | `lazyHeader`, `splitTag1`, `splitTag8`, variadic `parse_accounts` macro |
 | `Geppetto.Slice` | Zero-copy slices | Bounds-checked `readU8`/`U16`/`U32`/`U64`/`PubkeyPtr`, `copyBytes`, `zeroBytes` |
 | `Geppetto.Layout` | Zero-copy `#[account]` | `account_struct` macro generating `SIZE`, `DISC`, `off_*`, typed `read_*`/`write_*`, `ptr_*`, and `idlAccount` |
-| `Geppetto.Math` | Checked / 128-bit DeFi math | `checkedMul64`, `mulDiv64`, `isqrt64` + verified `checkedMul64_spec`, `mulDiv64_pure`, `amm_swap_preserves_k` |
+| `Geppetto.Math` | Checked / 128-bit DeFi math | `checkedMul64`, `checkedSub64`, `checkedDiv64`, `mulDiv64`, `isqrt64` + `mulDiv64_spec`, `div128Loop_spec`, `amm_swap_preserves_k` |
 | `Geppetto.Pda` | `create_program_address` | Zero-heap SHA-256 PDA verification (`requirePda2`, `requirePda3`) |
 | `Geppetto.Cpi` | `invoke` / `invoke_signed` | `SignerSeed` builders + `sysInvokeSignedC` wrappers |
 | `Geppetto.System` | `pinocchio-system` | `createAccount`, `createAccountSigned`, `transfer`, `transferSigned`, `createPdaAccount` |
@@ -50,9 +52,11 @@ See [BENCHMARKS.md](BENCHMARKS.md) for the full table across all 13 examples.
 make check    # Incremental Lean typecheck + proof check
 make build    # Compile all 13 example sBPF v3 .so binaries to build/
 make example MODULE=Counter OUT=counter.so  # Fast single-example sBPF build
-make test     # Run all 14 LiteSVM integration tests (including Token-2022 & AMM)
-make test-ts  # Run TypeScript Anchor IDL client test in LiteSVM
-make proofs   # Run Lean axiom audit (32 theorems, 0 sorryAx)
+make test       # Run all 14 LiteSVM integration tests (including Token-2022 & AMM)
+make test-ts    # Run @coral-xyz/anchor BorshCoder TypeScript IDL client test in LiteSVM
+make diff-fuzz  # Run randomized AMM differential fuzzing vs Pinocchio in LiteSVM
+make audit      # Run full audit (42 theorems, 0 sorryAx/forbidden axioms, stack frame < 3800 B)
+make proofs     # Run Lean axiom audit (42 theorems, 0 sorryAx)
 make idl      # Export Anchor JSON IDL -> idl/anchor_counter.json
 make bench    # Run LiteSVM CU & binary-size benchmarks -> BENCHMARKS.md
 make new NAME=MyProgram  # Scaffold a new Geppetto program
