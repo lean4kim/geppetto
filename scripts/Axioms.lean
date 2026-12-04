@@ -43,3 +43,4 @@ import GeppettoExamples.Proofs
 #print axioms Geppetto.Math.checkedSub64_spec
 #print axioms Geppetto.Math.checkedDiv64_spec
 #print axioms GeppettoExamples.Proofs.amm_handleSwap_preserves_k
+#print axioms GeppettoExamples.Proofs.escrow_take_settlement_security

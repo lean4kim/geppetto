@@ -299,7 +299,11 @@ theorem amm_handleSwap_security (input : Ptr) (payloadPtr payloadLen : UInt64) (
       readPubkey s1 (pool + ABI.accOwnerOffset) = readPubkey s1 progId ∧
       s1.readU64 (pool + ABI.accDataLenOffset) = GeppettoExamples.Amm.POOL_SIZE ∧
       disc = GeppettoExamples.Amm.POOL_DISC ∧
-      amountIn > 0 ∧ resA > 0 ∧ resB > 0 := by
+      readPubkey s1 (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_VAULT_A) =
+        readPubkey s1 (LeanSVM.AccountView.keyPtr vaultA) ∧
+      readPubkey s1 (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_VAULT_B) =
+        readPubkey s1 (LeanSVM.AccountView.keyPtr vaultB) ∧
+      bootstrapped ≠ 0 ∧ amountIn > 0 ∧ resA > 0 ∧ resB > 0 := by
   subst hUser
   unfold GeppettoExamples.Amm.handleSwap at h
   solana_bind h with hNum
@@ -333,11 +337,23 @@ theorem amm_handleSwap_security (input : Ptr) (payloadPtr payloadLen : UInt64) (
   solana_vc h
   have hdeq : disc = GeppettoExamples.Amm.POOL_DISC := by
     simpa using ‹(disc == GeppettoExamples.Amm.POOL_DISC) = true›
+  have hspecVA := (LeanSVM.Verify.pubkeyEq_ok_iff _ _ okVA s1 s1).mp hOkVA
+  have hspecVB := (LeanSVM.Verify.pubkeyEq_ok_iff _ _ okVB s1 s1).mp hOkVB
+  have hVA : readPubkey s1 (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_VAULT_A) =
+      readPubkey s1 (LeanSVM.AccountView.keyPtr vaultA) := by
+    have hokVA_t : okVA = true := by assumption
+    rw [hokVA_t] at hspecVA
+    exact of_decide_eq_true hspecVA.1.symm
+  have hVB : readPubkey s1 (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_VAULT_B) =
+      readPubkey s1 (LeanSVM.AccountView.keyPtr vaultB) := by
+    have hokVB_t : okVB = true := by assumption
+    rw [hokVB_t] at hspecVB
+    exact of_decide_eq_true hspecVB.1.symm
   have hain : amountIn > 0 := by
     simpa using ‹decide (amountIn > 0) = true›
   have hres := ‹((bootstrapped != 0 && decide (resA > 0)) && decide (resB > 0)) = true›
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hres
-  exact ⟨by assumption, by assumption, by assumption, hdeq, hain, hres.1.2, hres.2⟩
+  simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq] at hres
+  exact ⟨by assumption, by assumption, by assumption, hdeq, hVA, hVB, hres.1.1, hain, hres.1.2, hres.2⟩
 
 
 /-- End-to-end constant-product invariant for `Amm.handleSwap` (`aToB ≠ 0` path):
@@ -370,5 +386,109 @@ theorem amm_handleSwap_preserves_k
   dsimp only at hk
   rw [← h2] at hk
   exact hk
+
+/-- End-to-end settlement security theorem for `Escrow.handleTake`:
+    succeeds only when `taker` signed, `escrow` is program-owned of size `ESCROW_SIZE`,
+    `vault` matches the stored escrow vault, `makerAtaB` belongs to `maker` for `mintB`,
+    `receive ≤ maxPayment`, and `vaultAmt ≥ depositAmt ∧ vaultAmt ≥ minReceipt ∧ vaultAmt > 0`. -/
+theorem escrow_take_settlement_security
+    (input : Ptr) (payloadPtr payloadLen : UInt64) (progId : Ptr) (s s1 s' : SvmState)
+    (numAccs : UInt64)
+    (taker maker escrow mintA mintB vault takerAtaA takerAtaB makerAtaB tokProg : LeanSVM.AccountView)
+    (maxPayment off1 minReceipt off2 : UInt64)
+    (makerOk mintAOk mintBOk vaultOk payMintOk payOwnerOk : Bool)
+    (seed depositAmt receive : UInt64) (bump : UInt8) (vaultAmt : UInt64)
+    (hNum : Input.numAccounts input s = .ok numAccs s1)
+    (h1 : LeanSVM.AccountView.nextCursor (Input.firstAccount input) s1 = .ok maker s1)
+    (h2 : LeanSVM.AccountView.nextCursor maker s1 = .ok escrow s1)
+    (h3 : LeanSVM.AccountView.nextCursor escrow s1 = .ok mintA s1)
+    (h4 : LeanSVM.AccountView.nextCursor mintA s1 = .ok mintB s1)
+    (h5 : LeanSVM.AccountView.nextCursor mintB s1 = .ok vault s1)
+    (h6 : LeanSVM.AccountView.nextCursor vault s1 = .ok takerAtaA s1)
+    (h7 : LeanSVM.AccountView.nextCursor takerAtaA s1 = .ok takerAtaB s1)
+    (h8 : LeanSVM.AccountView.nextCursor takerAtaB s1 = .ok makerAtaB s1)
+    (h9 : LeanSVM.AccountView.nextCursor makerAtaB s1 = .ok tokProg s1)
+    (hTaker : taker = Input.firstAccount input)
+    (hr1 : Geppetto.Slice.readU64 payloadPtr payloadLen 0 Geppetto.ProgramError.invalidInstructionData s1 = .ok (maxPayment, off1) s1)
+    (hr2 : Geppetto.Slice.readU64 payloadPtr payloadLen off1 Geppetto.ProgramError.invalidInstructionData s1 = .ok (minReceipt, off2) s1)
+    (hMaker : pubkeyEq (LeanSVM.AccountView.dataPtr escrow + GeppettoExamples.Escrow.OFF_MAKER) (LeanSVM.AccountView.keyPtr maker) s1 = .ok makerOk s1)
+    (hMintA : pubkeyEq (LeanSVM.AccountView.dataPtr escrow + GeppettoExamples.Escrow.OFF_MINT_A) (LeanSVM.AccountView.keyPtr mintA) s1 = .ok mintAOk s1)
+    (hMintB : pubkeyEq (LeanSVM.AccountView.dataPtr escrow + GeppettoExamples.Escrow.OFF_MINT_B) (LeanSVM.AccountView.keyPtr mintB) s1 = .ok mintBOk s1)
+    (hVault : pubkeyEq (LeanSVM.AccountView.dataPtr escrow + GeppettoExamples.Escrow.OFF_VAULT) (LeanSVM.AccountView.keyPtr vault) s1 = .ok vaultOk s1)
+    (hPayMint : pubkeyEq (Geppetto.Token.accountMintPtr makerAtaB) (LeanSVM.AccountView.keyPtr mintB) s1 = .ok payMintOk s1)
+    (hPayOwner : pubkeyEq (Geppetto.Token.accountOwnerPtr makerAtaB) (LeanSVM.AccountView.keyPtr maker) s1 = .ok payOwnerOk s1)
+    (hSeed : LeanSVM.AccountView.readDataU64 escrow GeppettoExamples.Escrow.OFF_SEED s1 = .ok seed s1)
+    (hDep : LeanSVM.AccountView.readDataU64 escrow GeppettoExamples.Escrow.OFF_DEPOSIT s1 = .ok depositAmt s1)
+    (hRec : LeanSVM.AccountView.readDataU64 escrow GeppettoExamples.Escrow.OFF_RECEIVE s1 = .ok receive s1)
+    (hBump : LeanSVM.AccountView.readDataU8 escrow GeppettoExamples.Escrow.OFF_BUMP s1 = .ok bump s1)
+    (hPda : GeppettoExamples.Escrow.verifyEscrowPda (LeanSVM.AccountView.keyPtr escrow) (LeanSVM.AccountView.keyPtr maker) progId seed bump s1 = .ok () s1)
+    (hVaultAmt : Geppetto.Token.accountAmount vault s1 = .ok vaultAmt s1)
+    (h : GeppettoExamples.Escrow.handleTake input payloadPtr payloadLen progId s = .ok () s') :
+    s1.readU8 (taker + ABI.accIsSignerOffset) ≠ 0 ∧
+      readPubkey s1 (escrow + ABI.accOwnerOffset) = readPubkey s1 progId ∧
+      s1.readU64 (escrow + ABI.accDataLenOffset) = GeppettoExamples.Escrow.ESCROW_SIZE ∧
+      readPubkey s1 (LeanSVM.AccountView.dataPtr escrow + GeppettoExamples.Escrow.OFF_VAULT) =
+        readPubkey s1 (LeanSVM.AccountView.keyPtr vault) ∧
+      readPubkey s1 (Geppetto.Token.accountMintPtr makerAtaB) =
+        readPubkey s1 (LeanSVM.AccountView.keyPtr mintB) ∧
+      readPubkey s1 (Geppetto.Token.accountOwnerPtr makerAtaB) =
+        readPubkey s1 (LeanSVM.AccountView.keyPtr maker) ∧
+      receive ≤ maxPayment ∧ vaultAmt ≥ depositAmt ∧ vaultAmt ≥ minReceipt ∧ vaultAmt > 0 := by
+  subst hTaker
+  unfold GeppettoExamples.Escrow.handleTake at h
+  solana_bind h with hNum
+  solana_vc h
+  solana_bind h with h1
+  solana_bind h with h2
+  solana_bind h with h3
+  solana_bind h with h4
+  solana_bind h with h5
+  solana_bind h with h6
+  solana_bind h with h7
+  solana_bind h with h8
+  solana_bind h with h9
+  solana_vc h
+  solana_bind h with hr1
+  solana_bind h with hr2
+  solana_bind h with hMaker
+  solana_vc h
+  solana_bind h with hMintA
+  solana_vc h
+  solana_bind h with hMintB
+  solana_vc h
+  solana_bind h with hVault
+  solana_vc h
+  solana_bind h with hPayMint
+  solana_vc h
+  solana_bind h with hPayOwner
+  solana_vc h
+  solana_bind h with hSeed
+  solana_bind h with hDep
+  solana_bind h with hRec
+  solana_bind h with hBump
+  solana_vc h
+  solana_bind h with hPda
+  solana_bind h with hVaultAmt
+  solana_vc h
+  have hvEq : readPubkey s1 (LeanSVM.AccountView.dataPtr escrow + GeppettoExamples.Escrow.OFF_VAULT) =
+      readPubkey s1 (LeanSVM.AccountView.keyPtr vault) := by
+    have hspec := (LeanSVM.Verify.pubkeyEq_ok_iff _ _ vaultOk s1 s1).mp hVault
+    have ht : vaultOk = true := by assumption
+    rw [ht] at hspec; exact of_decide_eq_true hspec.1.symm
+  have hpmEq : readPubkey s1 (Geppetto.Token.accountMintPtr makerAtaB) =
+      readPubkey s1 (LeanSVM.AccountView.keyPtr mintB) := by
+    have hspec := (LeanSVM.Verify.pubkeyEq_ok_iff _ _ payMintOk s1 s1).mp hPayMint
+    have ht : payMintOk = true := by assumption
+    rw [ht] at hspec; exact of_decide_eq_true hspec.1.symm
+  have hpoEq : readPubkey s1 (Geppetto.Token.accountOwnerPtr makerAtaB) =
+      readPubkey s1 (LeanSVM.AccountView.keyPtr maker) := by
+    have hspec := (LeanSVM.Verify.pubkeyEq_ok_iff _ _ payOwnerOk s1 s1).mp hPayOwner
+    have ht : payOwnerOk = true := by assumption
+    rw [ht] at hspec; exact of_decide_eq_true hspec.1.symm
+  have hMax : receive ≤ maxPayment := by
+    simpa using ‹decide (receive ≤ maxPayment) = true›
+  have hVAmt := ‹((decide (vaultAmt ≥ depositAmt) && decide (vaultAmt ≥ minReceipt)) && decide (vaultAmt > 0)) = true›
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hVAmt
+  exact ⟨by assumption, by assumption, by assumption, hvEq, hpmEq, hpoEq, hMax, hVAmt.1.1, hVAmt.1.2, hVAmt.2⟩
 
 end GeppettoExamples.Proofs
