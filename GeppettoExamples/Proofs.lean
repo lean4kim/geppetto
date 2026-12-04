@@ -361,4 +361,36 @@ theorem amm_handleSwap_security (input : Ptr) (payloadPtr payloadLen : UInt64) (
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hres
   exact ⟨by assumption, by assumption, by assumption, hdeq, hain, hres.1, hres.2⟩
 
+
+/-- End-to-end constant-product invariant for `Amm.handleSwap` (`aToB ≠ 0` path):
+    connecting `Geppetto.Math.mulDiv64_fast_spec`, `amm_fee_le_input`, and `amm_swap_preserves_k`,
+    any swap within 64-bit reserve bounds cannot drain `vaultB` and guarantees `k_after ≥ k_before`. -/
+theorem amm_handleSwap_preserves_k
+    (resA resB amountIn amountInNet amountOut feeBps : UInt64) (s1 : SvmState)
+    (hFeeLe : feeBps ≤ 10000)
+    (hOv1 : amountIn.toNat * (10000 - feeBps).toNat < 2 ^ 64)
+    (hOv2 : amountInNet.toNat * resB.toNat < 2 ^ 64)
+    (hOv3 : resA.toNat + amountInNet.toNat < 2 ^ 64)
+    (hFee : Geppetto.Math.mulDiv64 amountIn (10000 - feeBps) 10000 s1 = .ok amountInNet s1)
+    (hOut : Geppetto.Math.mulDiv64 amountInNet resB (resA + amountInNet) s1 = .ok amountOut s1) :
+    amountOut.toNat ≤ resB.toNat ∧
+      (resA.toNat + amountIn.toNat) * (resB.toNat - amountOut.toNat) ≥ resA.toNat * resB.toNat := by
+  have h1 := (Geppetto.Math.mulDiv64_fast_spec _ _ _ _ _ _ hOv1 hFee).2.2
+  have h2 := (Geppetto.Math.mulDiv64_fast_spec _ _ _ _ _ _ hOv2 hOut).2.2
+  have hfee_nat : feeBps.toNat ≤ 10000 := UInt64.le_iff_toNat_le.mp hFeeLe
+  have hsub : (10000 - feeBps).toNat = 10000 - feeBps.toNat := by
+    rw [UInt64.toNat_sub_of_le 10000 feeBps hFeeLe]; rfl
+  have hnet_le : amountInNet.toNat ≤ amountIn.toNat := by
+    rw [h1, hsub]
+    exact Geppetto.Math.amm_fee_le_input amountIn.toNat feeBps.toNat hfee_nat
+  have hden : (resA + amountInNet).toNat = resA.toNat + amountInNet.toNat := by
+    rw [UInt64.toNat_add]
+    have hsz : UInt64.size = 2 ^ 64 := rfl
+    exact Nat.mod_eq_of_lt (by omega)
+  rw [hden] at h2
+  have hk := Geppetto.Math.amm_swap_preserves_k resA.toNat resB.toNat amountIn.toNat amountInNet.toNat hnet_le
+  dsimp only at hk
+  rw [← h2] at hk
+  exact hk
+
 end GeppettoExamples.Proofs
