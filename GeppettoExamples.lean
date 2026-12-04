@@ -13,6 +13,7 @@ import GeppettoExamples.AnchorCounter
 import GeppettoExamples.TokenVault
 import GeppettoExamples.MintAndBurn
 import GeppettoExamples.Amm
+import GeppettoExamples.MacroSmoke
 
 namespace GeppettoExamples
 end GeppettoExamples

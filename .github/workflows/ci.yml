@@ -2,11 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, security-hardening]
   pull_request:
+    branches: [main]
 
 jobs:
-  verify-and-test:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,7 +17,7 @@ jobs:
           curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
-      - name: Setup Rust
+      - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
       - name: Setup Node.js
@@ -24,16 +25,20 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Typecheck & Axiom Audit (0 sorryAx)
-        run: make audit
+      - name: Install TypeScript test dependencies
+        run: npm --prefix tests/ts ci
 
-      - name: Export Anchor JSON IDL
-        run: make idl
+      - name: Build all sBPF binaries and run formal audit
+        run: make build audit
 
-      - name: Build sBPF .so & Run LiteSVM Rust Tests
+      - name: Run LiteSVM Rust test suite (including security regressions)
         run: make test
 
-      - name: Run TypeScript Anchor IDL Tests
+      - name: Run @coral-xyz/anchor BorshCoder TypeScript IDL tests
+        run: make test-ts
+
+      - name: Run AMM differential fuzzing (when reference binary present)
         run: |
-          npm --prefix tests/ts ci || npm --prefix tests/ts install
-          make test-ts
+          if [ -f benches/ref_so/pinocchio_amm.so ]; then
+            make diff-fuzz
+          fi

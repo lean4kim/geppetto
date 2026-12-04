@@ -1,5 +1,6 @@
 import Geppetto.Verify
 import GeppettoExamples.Proofs
+import GeppettoExamples.MacroSmoke
 
 #print axioms Geppetto.Verify.slice_readU8_pure
 #print axioms Geppetto.Verify.slice_readU64_pure
@@ -44,3 +45,5 @@ import GeppettoExamples.Proofs
 #print axioms Geppetto.Math.checkedDiv64_spec
 #print axioms GeppettoExamples.Proofs.amm_handleSwap_preserves_k
 #print axioms GeppettoExamples.Proofs.escrow_take_settlement_security
+#print axioms GeppettoExamples.MacroSmoke.SmokeUpdate.validate_sound
+#print axioms GeppettoExamples.MacroSmoke.SmokeSchema.validate_sound
