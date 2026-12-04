@@ -25,9 +25,7 @@ abbrev IX_INIT : UInt64 := anchor_ix_disc! "initialize"
 abbrev IX_INC  : UInt64 := anchor_ix_disc! "increment"
 abbrev IX_DEC  : UInt64 := anchor_ix_disc! "decrement"
 
-anchor_accounts InitCounter (progId) where
-  counter   : [@mut, @owner, @size Counter.SIZE]
-  authority : [@signer]
+anchor_init_ctx InitCounter (counter, authority, Counter.SIZE)
 
 anchor_accounts UpdateCounter (progId) where
   counter   : [@mut, @owner, @size Counter.SIZE, @disc Counter.DISC]

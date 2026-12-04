@@ -4,6 +4,7 @@
 -/
 import LeanSVM
 import Geppetto.Error
+import Geppetto.AccountView
 import Geppetto.Cpi
 
 namespace Geppetto.Token
@@ -43,6 +44,58 @@ abbrev MINT_LEN          : UInt64 := 82
 /-- Read `decimals : UInt8` (offset 44) of a zero-copy SPL Mint. -/
 @[inline] def mintDecimals (mintAcc : AccountView) : SolanaM UInt8 :=
   LeanSVM.AccountView.readDataU8 mintAcc 44
+
+/-- Verify `acc` is owned by the canonical SPL Token program (`Tokenkeg...`). -/
+@[noinline] def requireOwnedByTokenProgram (acc : AccountView) : SolanaM Unit := do
+  let o := LeanSVM.AccountView.ownerPtr acc
+  let w0 ← loadU64 o 0
+  let w1 ← loadU64 o 8
+  let w2 ← loadU64 o 16
+  let w3 ← loadU64 o 24
+  Geppetto.require (w0 == TOKEN_PROG_W0 && w1 == TOKEN_PROG_W1 &&
+                    w2 == TOKEN_PROG_W2 && w3 == TOKEN_PROG_W3) ProgramError.illegalOwner
+
+/-- Verify `mintAcc` is an initialized canonical SPL Token Mint (82 bytes, `is_initialized == 1`). -/
+@[noinline] def requireMintInitialized (mintAcc : AccountView) : SolanaM Unit := do
+  requireOwnedByTokenProgram mintAcc
+  Geppetto.AccountView.requireDataLen mintAcc MINT_LEN
+  let init ← LeanSVM.AccountView.readDataU8 mintAcc 45
+  Geppetto.require (init == 1) ProgramError.invalidAccountData
+
+/-- Verify `tokenAcc` is an initialized canonical SPL Token Account (165 bytes, `state == 1`). -/
+@[noinline] def requireAccountInitialized (tokenAcc : AccountView) : SolanaM Unit := do
+  requireOwnedByTokenProgram tokenAcc
+  Geppetto.AccountView.requireDataLen tokenAcc TOKEN_ACCOUNT_LEN
+  let state ← LeanSVM.AccountView.readDataU8 tokenAcc 108
+  Geppetto.require (state == 1) ProgramError.invalidAccountData
+
+/-- Verify `tokenAcc` is an initialized SPL Token account for `expectedMintPtr` owned by
+    `expectedOwnerPtr`, with no delegate and no close authority. -/
+@[noinline] def requireVaultClean (tokenAcc : AccountView)
+    (expectedMintPtr expectedOwnerPtr : Ptr) : SolanaM Unit := do
+  requireAccountInitialized tokenAcc
+  let mintOk ← pubkeyEq (accountMintPtr tokenAcc) expectedMintPtr
+  Geppetto.require mintOk ProgramError.invalidAccountData
+  let ownerOk ← pubkeyEq (accountOwnerPtr tokenAcc) expectedOwnerPtr
+  Geppetto.require ownerOk ProgramError.invalidAccountData
+  let delOpt ← loadU32 (LeanSVM.AccountView.dataPtr tokenAcc) 72
+  Geppetto.require (delOpt == 0) ProgramError.invalidAccountData
+  let closeOpt ← loadU32 (LeanSVM.AccountView.dataPtr tokenAcc) 129
+  Geppetto.require (closeOpt == 0) ProgramError.invalidAccountData
+
+/-- Verify an LP `mintAcc` has `supply == 0`, `mintAuthority == Some(expectedAuthPtr)`,
+    and `freezeAuthority == None`. -/
+@[noinline] def requireFreshLpMint (mintAcc : AccountView) (expectedAuthPtr : Ptr) :
+    SolanaM Unit := do
+  requireMintInitialized mintAcc
+  let supply ← mintSupply mintAcc
+  Geppetto.require (supply == 0) ProgramError.invalidAccountData
+  let authOpt ← loadU32 (LeanSVM.AccountView.dataPtr mintAcc) 0
+  Geppetto.require (authOpt == 1) ProgramError.invalidAccountData
+  let authOk ← pubkeyEq (LeanSVM.AccountView.dataPtr mintAcc + 4) expectedAuthPtr
+  Geppetto.require authOk ProgramError.invalidAccountData
+  let freezeOpt ← loadU32 (LeanSVM.AccountView.dataPtr mintAcc) 46
+  Geppetto.require (freezeOpt == 0) ProgramError.invalidAccountData
 
 /-! ### SPL Token / Token-2022 CPIs -/
 

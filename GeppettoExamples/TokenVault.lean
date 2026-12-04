@@ -63,8 +63,8 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
     let vaultStateV ← Geppetto.Safe.checkOwned vaultState progId VAULT_STATE_SIZE
     let vaultAtaW   ← Geppetto.Safe.checkWritable vaultAta
     let destAtaW    ← Geppetto.Safe.checkWritable destAta
-    let tokProgV    ← Geppetto.Safe.checkTokenOr2022Prog tokProg
-    Geppetto.AccountView.requireMinDataLen mint Geppetto.Token.MINT_LEN
+    let tokProgV    ← Geppetto.Safe.checkTokenProg tokProg
+    Geppetto.Token.requireMintInitialized mint
     let ownerOk ← pubkeyEq (LeanSVM.AccountView.dataPtr vaultStateV.raw + OFF_OWNER) (LeanSVM.AccountView.keyPtr ownerS.raw)
     Geppetto.require ownerOk ProgramError.missingRequiredSignature
     let unlockTs ← LeanSVM.AccountView.readDataU64 vaultStateV.raw OFF_UNLOCK_TS

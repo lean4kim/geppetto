@@ -267,7 +267,7 @@ theorem amm_handleSwap_security (input : Ptr) (payloadPtr payloadLen : UInt64) (
     (s s1 : SvmState) (s' : SvmState)
     (numAccs : UInt64)
     (user pool mintA mintB vaultA vaultB userAtaA userAtaB tokProg : Ptr)
-    (disc : UInt64) (okA okB : Bool)
+    (disc : UInt64) (okA okB okVA okVB : Bool)
     (amountIn off1 minOut off2 off3 : UInt64) (aToB : UInt8)
     (resA resB : UInt64)
     (hNum : Input.numAccounts input s = .ok numAccs s1)
@@ -283,6 +283,8 @@ theorem amm_handleSwap_security (input : Ptr) (payloadPtr payloadLen : UInt64) (
     (hDisc : LeanSVM.AccountView.readDataU64 pool GeppettoExamples.Amm.OFF_DISC s1 = .ok disc s1)
     (hOkA : pubkeyEq (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_MINT_A) (LeanSVM.AccountView.keyPtr mintA) s1 = .ok okA s1)
     (hOkB : pubkeyEq (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_MINT_B) (LeanSVM.AccountView.keyPtr mintB) s1 = .ok okB s1)
+    (hOkVA : pubkeyEq (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_VAULT_A) (LeanSVM.AccountView.keyPtr vaultA) s1 = .ok okVA s1)
+    (hOkVB : pubkeyEq (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_VAULT_B) (LeanSVM.AccountView.keyPtr vaultB) s1 = .ok okVB s1)
     (hr1 : Geppetto.Slice.readU64 payloadPtr payloadLen 0 Geppetto.ProgramError.invalidInstructionData s1 = .ok (amountIn, off1) s1)
     (hr2 : Geppetto.Slice.readU64 payloadPtr payloadLen off1 Geppetto.ProgramError.invalidInstructionData s1 = .ok (minOut, off2) s1)
     (hr3 : Geppetto.Slice.readU8 payloadPtr payloadLen off2 Geppetto.ProgramError.invalidInstructionData s1 = .ok (aToB, off3) s1)
@@ -312,6 +314,10 @@ theorem amm_handleSwap_security (input : Ptr) (payloadPtr payloadLen : UInt64) (
   solana_bind h with hOkA
   solana_vc h
   solana_bind h with hOkB
+  solana_vc h
+  solana_bind h with hOkVA
+  solana_vc h
+  solana_bind h with hOkVB
   solana_vc h
   solana_bind h with hr1
   solana_bind h with hr2

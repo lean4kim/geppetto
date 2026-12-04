@@ -344,9 +344,12 @@ fn test_escrow() {
     assert_eq!(read_token_amount(&svm, &vault1), 1_000);
     assert_eq!(read_token_amount(&svm, &maker_ata_a), 0);
 
+    let mut take_data = vec![1u8];
+    take_data.extend_from_slice(&500u64.to_le_bytes()); // maxPayment
+    take_data.extend_from_slice(&1_000u64.to_le_bytes()); // minReceipt
     let take_ix = Instruction::new_with_bytes(
         prog_id,
-        &[1u8],
+        &take_data,
         vec![
             AccountMeta::new(taker.pubkey(), true),
             AccountMeta::new(maker.pubkey(), false),

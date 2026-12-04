@@ -320,6 +320,11 @@ theorem safe_checkSystemProg_pure (acc : LeanSVM.AccountView) :
   unfold Geppetto.Safe.checkSystemProg
   exact PureM.bind (LeanSVM.Verify.PureM.checkSystemProg acc) (fun _ => PureM.pure _)
 
+theorem safe_checkTokenProg_pure (acc : LeanSVM.AccountView) :
+    PureM (Geppetto.Safe.checkTokenProg acc) := by
+  unfold Geppetto.Safe.checkTokenProg
+  exact PureM.bind (LeanSVM.Verify.PureM.checkTokenProg acc) (fun _ => PureM.pure _)
+
 theorem safe_checkTokenOr2022Prog_pure (acc : LeanSVM.AccountView) :
     PureM (Geppetto.Safe.checkTokenOr2022Prog acc) := by
   unfold Geppetto.Safe.checkTokenOr2022Prog
@@ -449,6 +454,15 @@ theorem safe_checkSystemProg_raw (acc : LeanSVM.AccountView)
   | err _ _ => rw [hc] at h; cases h
   | ok _ s1 => rw [hc] at h; simp only [Pure.pure, SolanaM.pure] at h; cases h; rfl
 
+theorem safe_checkTokenProg_raw (acc : LeanSVM.AccountView)
+    (v : Geppetto.Safe.TokenProgView) (s s' : SvmState)
+    (h : Geppetto.Safe.checkTokenProg acc s = .ok v s') : v.raw = acc := by
+  unfold Geppetto.Safe.checkTokenProg at h
+  dsimp only [Bind.bind, SolanaM.bind] at h
+  cases hc : Geppetto.Token.checkProgram acc s with
+  | err _ _ => rw [hc] at h; cases h
+  | ok _ s1 => rw [hc] at h; simp only [Pure.pure, SolanaM.pure] at h; cases h; rfl
+
 theorem safe_checkTokenOr2022Prog_raw (acc : LeanSVM.AccountView)
     (v : Geppetto.Safe.TokenProgView) (s s' : SvmState)
     (h : Geppetto.Safe.checkTokenOr2022Prog acc s = .ok v s') : v.raw = acc := by
@@ -457,6 +471,40 @@ theorem safe_checkTokenOr2022Prog_raw (acc : LeanSVM.AccountView)
   cases hc : Geppetto.Token.checkProgramOr2022 acc s with
   | err _ _ => rw [hc] at h; cases h
   | ok _ s1 => rw [hc] at h; simp only [Pure.pure, SolanaM.pure] at h; cases h; rfl
+
+theorem requireOwnedByTokenProgram_pure (acc : LeanSVM.AccountView) :
+    PureM (Geppetto.Token.requireOwnedByTokenProgram acc) := by
+  unfold Geppetto.Token.requireOwnedByTokenProgram
+  exact PureM.bind (LeanSVM.Verify.PureM.loadU64 _ 0) (fun _ =>
+    PureM.bind (LeanSVM.Verify.PureM.loadU64 _ 8) (fun _ =>
+      PureM.bind (LeanSVM.Verify.PureM.loadU64 _ 16) (fun _ =>
+        PureM.bind (LeanSVM.Verify.PureM.loadU64 _ 24) (fun _ => PureM.require _ _))))
+
+theorem requireMintInitialized_pure (mintAcc : LeanSVM.AccountView) :
+    PureM (Geppetto.Token.requireMintInitialized mintAcc) := by
+  unfold Geppetto.Token.requireMintInitialized LeanSVM.AccountView.readDataU8
+  exact PureM.bind (requireOwnedByTokenProgram_pure mintAcc) (fun _ =>
+    PureM.bind (requireDataLen_pure mintAcc _ _) (fun _ =>
+      PureM.bind (PureM.rawLoadU8 _) (fun _ => PureM.require _ _)))
+
+theorem requireAccountInitialized_pure (tokenAcc : LeanSVM.AccountView) :
+    PureM (Geppetto.Token.requireAccountInitialized tokenAcc) := by
+  unfold Geppetto.Token.requireAccountInitialized LeanSVM.AccountView.readDataU8
+  exact PureM.bind (requireOwnedByTokenProgram_pure tokenAcc) (fun _ =>
+    PureM.bind (requireDataLen_pure tokenAcc _ _) (fun _ =>
+      PureM.bind (PureM.rawLoadU8 _) (fun _ => PureM.require _ _)))
+
+theorem requireVaultClean_pure (tokenAcc : LeanSVM.AccountView) (mPtr oPtr : Ptr) :
+    PureM (Geppetto.Token.requireVaultClean tokenAcc mPtr oPtr) := by
+  unfold Geppetto.Token.requireVaultClean
+  exact PureM.bind (requireAccountInitialized_pure tokenAcc) (fun _ =>
+    PureM.bind (PureM.pubkeyEq _ _) (fun _ =>
+      PureM.bind (PureM.require _ _) (fun _ =>
+        PureM.bind (PureM.pubkeyEq _ _) (fun _ =>
+          PureM.bind (PureM.require _ _) (fun _ =>
+            PureM.bind (LeanSVM.Verify.PureM.loadU32 _ 72) (fun _ =>
+              PureM.bind (PureM.require _ _) (fun _ =>
+                PureM.bind (LeanSVM.Verify.PureM.loadU32 _ 129) (fun _ => PureM.require _ _))))))))
 
 /-- Step past a single `SolanaM.bind` in O(1) without unfolding or traversing the continuation `f`. -/
 theorem bind_eq_ok {α β : Type} {m : SolanaM α} {f : α → SolanaM β}
@@ -528,9 +576,25 @@ elab "solana_vc_step " h:ident : tactic => Lean.Elab.Tactic.withMainContext do
     Lean.Elab.Tactic.evalTactic (← `(tactic|
       rcases Geppetto.Verify.seq_unit_ok (LeanSVM.Verify.PureM.checkSystemProg _)
         (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
+  | some `Geppetto.Token.checkProgram =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (LeanSVM.Verify.PureM.checkTokenProg _)
+        (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
   | some `Geppetto.Token.checkProgramOr2022 =>
     Lean.Elab.Tactic.evalTactic (← `(tactic|
       rcases Geppetto.Verify.seq_unit_ok (LeanSVM.Verify.PureM.checkTokenOr2022Prog _)
+        (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
+  | some ``Geppetto.Token.requireMintInitialized =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireMintInitialized_pure _)
+        (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
+  | some ``Geppetto.Token.requireAccountInitialized =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireAccountInitialized_pure _)
+        (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
+  | some ``Geppetto.Token.requireVaultClean =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireVaultClean_pure _ _ _)
         (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
   | some ``Geppetto.require =>
     Lean.Elab.Tactic.evalTactic (← `(tactic|
@@ -569,6 +633,11 @@ elab "solana_vc_step " h:ident : tactic => Lean.Elab.Tactic.withMainContext do
     Lean.Elab.Tactic.evalTactic (← `(tactic|
       (rcases Geppetto.Verify.seq_val_ok (Geppetto.Verify.safe_checkSystemProg_pure _)
         (fun _ _ v hs => Geppetto.Verify.safe_checkSystemProg_raw _ v _ _ hs) $h with ⟨_v, _hraw, $h⟩
+       try simp only [_hraw] at $h:ident)))
+  | some ``Geppetto.Safe.checkTokenProg =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      (rcases Geppetto.Verify.seq_val_ok (Geppetto.Verify.safe_checkTokenProg_pure _)
+        (fun _ _ v ht => Geppetto.Verify.safe_checkTokenProg_raw _ v _ _ ht) $h with ⟨_v, _hraw, $h⟩
        try simp only [_hraw] at $h:ident)))
   | some ``Geppetto.Safe.checkTokenOr2022Prog =>
     Lean.Elab.Tactic.evalTactic (← `(tactic|
