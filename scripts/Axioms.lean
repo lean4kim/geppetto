@@ -33,3 +33,6 @@ import GeppettoExamples.Proofs
 #print axioms GeppettoExamples.Proofs.counter_handleInc_post_state
 #print axioms GeppettoExamples.Proofs.amm_handleSwap_security
 #print axioms Geppetto.Anchor.ixDiscriminator_initialize_eq
+#print axioms Geppetto.Math.ui64_sub_one_lt
+#print axioms Geppetto.Math.ui8_sub_one_lt
+#print axioms Geppetto.Math.ui64_add_one_lt

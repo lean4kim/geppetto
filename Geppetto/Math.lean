@@ -11,7 +11,8 @@ namespace Geppetto.Math
 open LeanSVM
 open Geppetto
 
-private theorem ui64_sub_one_lt {x : UInt64} (h : ¬(x == 0) = true) : (x - 1).toNat < x.toNat := by
+/-- Termination lemma for countdown `UInt64` loops: `x != 0 → (x - 1).toNat < x.toNat`. -/
+theorem ui64_sub_one_lt {x : UInt64} (h : ¬(x == 0) = true) : (x - 1).toNat < x.toNat := by
   have hx0 : x ≠ 0 := fun h0 => by subst h0; simp at h
   have hpos : x.toNat ≠ 0 := fun h0 => by
     apply hx0
@@ -21,6 +22,31 @@ private theorem ui64_sub_one_lt {x : UInt64} (h : ¬(x == 0) = true) : (x - 1).t
     UInt64.le_iff_toBitVec_le.mpr (BitVec.le_def.mpr (by change 1 ≤ x.toNat; omega))
   rw [UInt64.toNat_sub_of_le x 1 hle]
   change x.toNat - 1 < x.toNat
+  omega
+
+
+/-- Termination lemma for countdown `UInt8` loops (e.g. PDA bump search): `x != 0 → (x - 1).toNat < x.toNat`. -/
+theorem ui8_sub_one_lt {x : UInt8} (h : ¬(x == 0) = true) : (x - 1).toNat < x.toNat := by
+  have hx0 : x ≠ 0 := fun h0 => by subst h0; simp at h
+  have hpos : x.toNat ≠ 0 := fun h0 => by
+    apply hx0
+    cases x with | ofBitVec bv =>
+      congr 1; exact BitVec.eq_of_toNat_eq (by simpa using h0)
+  have hle : (1 : UInt8) ≤ x :=
+    UInt8.le_iff_toBitVec_le.mpr (BitVec.le_def.mpr (by change 1 ≤ x.toNat; omega))
+  rw [UInt8.toNat_sub_of_le x 1 hle]
+  change x.toNat - 1 < x.toNat
+  omega
+
+/-- Termination lemma for count-up `UInt64` loops: `i < n → n.toNat - (i + 1).toNat < n.toNat - i.toNat`. -/
+theorem ui64_add_one_lt {i n : UInt64} (h : i < n) : n.toNat - (i + 1).toNat < n.toNat - i.toNat := by
+  have hlt : i.toNat < n.toNat := UInt64.lt_iff_toNat_lt.mp h
+  have hsz : n.toNat < UInt64.size := n.toBitVec.isLt
+  have hszVal : UInt64.size = 18446744073709551616 := rfl
+  have hadd : (i + 1).toNat = i.toNat + 1 := by
+    rw [UInt64.toNat_add]
+    have h1 : (1 : UInt64).toNat = 1 := rfl
+    rw [h1, Nat.mod_eq_of_lt (by omega)]
   omega
 
 /-- 128-bit by 64-bit long division step for `0 < hi < d`. -/

@@ -283,6 +283,12 @@ theorem requireEmpty_ok (acc : LeanSVM.AccountView) (err : UInt64) (s s' : SvmSt
 
 /-! ### 5. `solana_vc` & `solana_bind` Verification Condition Tactic -/
 
+
+theorem requireNonDup_pure (acc : LeanSVM.AccountView) (err : UInt64) :
+    PureM (Geppetto.AccountView.requireNonDup acc err) := by
+  unfold Geppetto.AccountView.requireNonDup LeanSVM.AccountView.requireNonDup
+  exact PureM.bind (PureM.rawLoadU8 _) (fun _ => PureM.require _ _)
+
 /-- Step past a single `SolanaM.bind` in O(1) without unfolding or traversing the continuation `f`. -/
 theorem bind_eq_ok {α β : Type} {m : SolanaM α} {f : α → SolanaM β}
     {s sa s' : SvmState} {a : α} {b : β}
@@ -361,6 +367,10 @@ elab "solana_vc_step " h:ident : tactic => Lean.Elab.Tactic.withMainContext do
     Lean.Elab.Tactic.evalTactic (← `(tactic|
       rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.require_pure _ _)
         (fun s _ hr => Geppetto.Verify.require_ok _ _ s _ hr) $h with ⟨_, $h⟩))
+  | some ``Geppetto.AccountView.requireNonDup =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireNonDup_pure _ _)
+        (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
   | _ => Lean.Meta.throwTacticEx `solana_vc_step (← Lean.Elab.Tactic.getMainGoal) m!"unrecognized step head: {head}"
 
 /-- Repeatedly peel all leading pure guards off `h` in O(1) per step without touching the continuation. -/

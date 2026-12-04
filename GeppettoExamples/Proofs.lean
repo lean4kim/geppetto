@@ -313,15 +313,6 @@ theorem amm_handleSwap_security (input : Ptr) (payloadPtr payloadLen : UInt64) (
     (h7 : LeanSVM.AccountView.nextCursor userAtaA s1 = .ok userAtaB s1)
     (h8 : LeanSVM.AccountView.nextCursor userAtaB s1 = .ok tokProg s1)
     (hUser : user = Input.firstAccount input)
-    (hNd0 : Geppetto.AccountView.requireNonDup user Geppetto.ProgramError.invalidAccountData s1 = .ok () s1)
-    (hNd1 : Geppetto.AccountView.requireNonDup pool Geppetto.ProgramError.invalidAccountData s1 = .ok () s1)
-    (hNd2 : Geppetto.AccountView.requireNonDup mintA Geppetto.ProgramError.invalidAccountData s1 = .ok () s1)
-    (hNd3 : Geppetto.AccountView.requireNonDup mintB Geppetto.ProgramError.invalidAccountData s1 = .ok () s1)
-    (hNd4 : Geppetto.AccountView.requireNonDup vaultA Geppetto.ProgramError.invalidAccountData s1 = .ok () s1)
-    (hNd5 : Geppetto.AccountView.requireNonDup vaultB Geppetto.ProgramError.invalidAccountData s1 = .ok () s1)
-    (hNd6 : Geppetto.AccountView.requireNonDup userAtaA Geppetto.ProgramError.invalidAccountData s1 = .ok () s1)
-    (hNd7 : Geppetto.AccountView.requireNonDup userAtaB Geppetto.ProgramError.invalidAccountData s1 = .ok () s1)
-    (hNd8 : Geppetto.AccountView.requireNonDup tokProg Geppetto.ProgramError.invalidAccountData s1 = .ok () s1)
     (hDisc : LeanSVM.AccountView.readDataU64 pool GeppettoExamples.Amm.OFF_DISC s1 = .ok disc s1)
     (hOkA : pubkeyEq (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_MINT_A) (LeanSVM.AccountView.keyPtr mintA) s1 = .ok okA s1)
     (hOkB : pubkeyEq (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_MINT_B) (LeanSVM.AccountView.keyPtr mintB) s1 = .ok okB s1)
@@ -348,15 +339,6 @@ theorem amm_handleSwap_security (input : Ptr) (payloadPtr payloadLen : UInt64) (
   solana_bind h with h6
   solana_bind h with h7
   solana_bind h with h8
-  solana_bind h with hNd0
-  solana_bind h with hNd1
-  solana_bind h with hNd2
-  solana_bind h with hNd3
-  solana_bind h with hNd4
-  solana_bind h with hNd5
-  solana_bind h with hNd6
-  solana_bind h with hNd7
-  solana_bind h with hNd8
   solana_vc h
   solana_bind h with hDisc
   solana_vc h

@@ -445,7 +445,7 @@ macro_rules
               ← `(fun s s' h => Geppetto.Anchor.requireHasOne_ok $acc 32 $ownerAcc Geppetto.ProgramError.missingRequiredSignature s s' h),
               ← `(fun (s : LeanSVM.SvmState) => LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.dataPtr $acc + 32) = LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.keyPtr $ownerAcc))
             )
-          | _ => Macro.throwUnsupported
+          | stx => Macro.throwErrorAt stx "unknown anchor_accounts attribute; expected one of: @mut, @signer, @owner, @empty, @size <n>, @disc <u64>, @has_one <acc> <off>, @token_mint <mintAcc>, @token_authority <ownerAcc>, @sysProg, @tokProg"
         let accStr := Lean.quote acc.getId.toString
         let wBool := if isMut then mkIdent `true else mkIdent `false
         let sBool := if isSig then mkIdent `true else mkIdent `false

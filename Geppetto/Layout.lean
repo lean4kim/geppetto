@@ -98,7 +98,7 @@ macro_rules
             LeanSVM.pubkeyCopy (LeanSVM.AccountView.dataPtr acc + $offId) srcKeyPtr))
           idlFieldTerms := idlFieldTerms.push (← `({ name := $fnameLit, ty := Geppetto.Anchor.Idl.IdlType.pubkey }))
           offset := offset + 32
-        | _ => Macro.throwUnsupported
+        | stx => Macro.throwErrorAt stx "unsupported account_struct field type; expected one of: u8, u16, u32, u64, pubkey"
       | _ => Macro.throwUnsupported
 
     let sizeId := Lean.mkIdent (name.getId ++ `SIZE)
