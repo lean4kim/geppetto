@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0B0C0E">
+<meta name="description" content="Geppetto is a zero-dependency, zero-heap Solana program framework written in Lean 4 and compiled directly to sBPF v3 via lean-svm.">
+<link rel="icon" type="image/png" href="assets/geppetto-icon.png">
+<title>Geppetto · Lean 4 on Solana</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0c0e;--panel:#111317;--inset:#0e1013;--line:rgba(255,255,255,.105);--ink:#f4f4f5;--muted:#9ca3af;--accent:#e5a93c;--focus:#f2bb5c;--accent-wash:#e5a93c12;--mono:"JetBrains Mono","IBM Plex Mono",ui-monospace,SFMono-Regular,Consolas,monospace;--sans:Inter,"Space Grotesk",system-ui,sans-serif}
+[data-theme="light"]{color-scheme:light;--bg:#f7f6f3;--panel:#fffefa;--inset:#f0eee9;--line:#24201b27;--ink:#17191d;--muted:#565d67;--accent:#86560a;--focus:#86560a;--accent-wash:#8b610911}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-padding-top:5rem}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans)}
+button,input{font:inherit}
+a{color:inherit;text-underline-offset:.28em}
+a:hover{color:var(--accent)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:4px}
+[hidden]{display:none!important}
+.wrap{width:min(1264px,calc(100% - clamp(32px,8vw,112px)));margin-inline:auto}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:clamp(10px,2vw,28px)}
+.micro{font:600 .6875rem/1.5 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+.mono,code,pre,td{font-family:var(--mono);font-variant-numeric:tabular-nums}
+p,h1,h2,h3,figure,pre{margin:0}
+p{color:var(--muted)}
+.skip{position:absolute;top:10px;left:10px;transform:translateY(-160%);padding:.55rem .8rem;background:var(--panel);z-index:5}
+.skip:focus{transform:none}
+.top{border-bottom:1px solid var(--line);position:sticky;top:0;z-index:4;background:var(--bg)}
+.top-inner{min-height:65px;display:flex;align-items:center;justify-content:space-between;gap:1.25rem}
+.brand{display:flex;align-items:center;gap:.65rem;text-decoration:none;font-weight:700;letter-spacing:-.035em;white-space:nowrap}
+.brand img{border-radius:50%;width:30px;height:30px}
+.top nav{display:flex;align-items:center;gap:clamp(14px,2.2vw,33px);margin-left:auto}
+.top nav a{font-size:.83rem;color:var(--muted);text-decoration:none}
+.top nav a:hover{color:var(--ink);text-decoration:underline}
+.control{border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:.48rem .75rem;min-height:39px;cursor:pointer;line-height:1.4;font-size:.8125rem;white-space:nowrap;transition:background 170ms ease,border-color 170ms ease,color 170ms ease}
+.control:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-wash)}
+.hero{border-bottom:1px solid var(--line)}
+.hero-grid{min-height:375px;align-items:center;padding-block:clamp(2.9rem,7vw,6.3rem)}
+.hero-copy{grid-column:1/span 8}
+.hero-copy .micro{margin-bottom:1.2rem}
+h1{font-size:clamp(4rem,9vw,8.3rem);letter-spacing:-.088em;line-height:.9;margin-left:-.055em}
+.subtitle{font-size:clamp(1.12rem,2.3vw,1.64rem);max-width:34ch;line-height:1.35;margin-top:1.6rem;color:var(--ink);letter-spacing:-.025em}
+.hero-detail{font-size:.9rem;margin-top:1rem;max-width:63ch}
+.hero-detail code{color:var(--ink)}
+.hero-actions{display:flex;flex-wrap:wrap;gap:.7rem;margin-top:1.5rem}
+.control-primary{border-color:var(--accent);color:var(--accent);background:var(--accent-wash);text-decoration:none;display:inline-flex;align-items:center}
+.control-primary:hover{background:var(--accent);color:var(--bg)}
+.control-link{text-decoration:none;display:inline-flex;align-items:center}
+.why-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line)}
+.why-card{padding:clamp(1.1rem,2.75vw,1.8rem);background:var(--panel);min-width:0}
+.why-card .micro{display:block;margin-bottom:.6rem}
+.why-card h3{font-size:1.08rem;font-weight:680;letter-spacing:-.02em;margin-bottom:.5rem}
+.why-card p{font-size:.9rem;line-height:1.58}
+.seal{grid-column:10/span 3;display:grid;place-items:center;position:relative}
+.seal img{display:block;width:min(100%,17rem);height:auto;aspect-ratio:1;object-fit:contain}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);margin-bottom:clamp(2.75rem,6vw,5rem);background:var(--panel)}
+.stat{padding:clamp(.9rem,2.2vw,1.54rem);border-right:1px solid var(--line);min-width:0}
+.stat:last-child{border-right:0}
+.stat strong{display:block;color:var(--accent);font:650 clamp(1.6rem,3.4vw,2.55rem)/1 var(--mono);letter-spacing:-.075em;margin-bottom:.7rem}
+.stat h2{font-size:.94rem;font-weight:650;line-height:1.38}
+.stat p{font-size:.8rem;line-height:1.45;margin-top:.35rem}
+.section{padding-block:clamp(2.85rem,6vw,5.4rem);border-bottom:1px solid var(--line)}
+.section-intro{margin-bottom:1.8rem}
+.section-intro .micro,.section-copy .micro{display:block;margin-bottom:.75rem}
+.section h2{font-size:clamp(1.9rem,4vw,3.3rem);line-height:1.08;letter-spacing:-.065em;font-weight:710;margin-bottom:.85rem}
+.section-copy{grid-column:span 5}
+.section-content{grid-column:span 7;min-width:0}
+.section-copy>p{max-width:43ch}
+.section-intro>p{max-width:64ch}
+.feature-list{padding:0;margin:1.25rem 0 0;list-style:none}
+.feature-list li{padding:.8rem 0;border-top:1px solid var(--line)}
+.feature-list h3{font-size:.96rem;font-weight:650}
+.feature-list p{font-size:.87rem;margin-top:.18rem}
+.feature-list code{color:var(--ink);overflow-wrap:anywhere}
+.panel{background:var(--panel);border:1px solid var(--line);min-width:0}
+.panel-head{min-height:49px;display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.55rem .95rem;border-bottom:1px solid var(--line)}
+.panel-head .micro{color:var(--muted)}
+.tabs{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.tab{background:transparent;color:var(--muted);border:0;border-right:1px solid var(--line);border-bottom:2px solid transparent;padding:.78rem .85rem;cursor:pointer;font:600 .77rem/1.3 var(--mono);transition:color 160ms ease,background 160ms ease}
+.tab:hover,.tab[aria-selected="true"]{color:var(--accent);background:var(--accent-wash)}
+.tab[aria-selected="true"]{border-bottom-color:var(--accent)}
+.tab:focus-visible{outline-offset:-3px}
+.tabpanel pre,.terminal pre{padding:1.25rem;overflow:auto;background:var(--inset);font-size:.8rem;line-height:1.72;min-height:270px}
+.token{color:var(--accent)}
+.comment{color:var(--muted)}
+.panel-note{padding:.8rem .95rem;font-size:.8rem;border-top:1px solid var(--line)}
+.code-status{color:var(--accent);font-size:.8rem;margin-left:auto}
+.cap-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0;padding:0;list-style:none}
+.cap-grid li{padding:.82rem .95rem;border-bottom:1px solid var(--line);border-right:1px solid var(--line);font-size:.81rem;overflow-wrap:anywhere}
+.cap-grid li:nth-child(even){border-right:0}
+.cap-grid li:nth-last-child(-n+2){border-bottom:0}
+.inline-proof{display:inline-flex;margin-top:1.25rem;padding:.35rem .6rem;border:1px solid var(--line);font:600 .77rem/1.3 var(--mono);color:var(--accent);background:var(--accent-wash)}
+.controls{display:flex;align-items:end;flex-wrap:wrap;gap:.7rem;padding:.85rem 1rem;border-bottom:1px solid var(--line)}
+.search{display:grid;gap:.25rem;flex:1 1 180px}
+.search label{color:var(--muted);font-size:.8rem}
+.search input{width:100%;min-height:39px;border:1px solid var(--line);background:var(--inset);color:var(--ink);padding:.4rem .65rem;font-size:.88rem;border-radius:0}
+.filters{display:flex;gap:.35rem;flex-wrap:wrap}
+.filters [aria-pressed="true"]{color:var(--accent);border-color:var(--accent);background:var(--accent-wash)}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;text-align:left}
+.build-table{min-width:640px}
+.comparison{margin-top:1.25rem}
+caption{text-align:left;border-bottom:1px solid var(--line);padding:.7rem .95rem;color:var(--accent)}
+th,td{padding:.75rem .95rem;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:600 .76rem/1.4 var(--mono);color:var(--muted)}
+tbody th,td{font-size:.81rem;color:var(--ink)}
+tbody tr:last-child>*{border-bottom:0}
+.build-table td:nth-child(2),.build-table td:nth-child(3),.comparison td{white-space:nowrap}
+.build-table td:last-child{max-width:46ch}
+tbody tr:hover{background:var(--accent-wash)}
+.result-count{display:block;padding:.45rem 1rem;border-top:1px solid var(--line);font-size:.78rem;color:var(--muted)}
+.module-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);min-width:0}
+.module{padding:clamp(1rem,2.75vw,1.7rem);background:var(--panel);min-width:0}
+.module h3{font-size:1.06rem;margin-bottom:.65rem}
+.module p{font-size:.91rem}
+.module code{color:var(--ink);font-size:.84rem;overflow-wrap:anywhere}
+.audit-list{padding:0;margin:1.2rem 0 0;list-style:none}
+.audit-list li{border-top:1px solid var(--line);padding:.78rem 0}
+.audit-list h3{font-size:.95rem}
+.audit-list p{font-size:.87rem}
+.theorems{list-style:none;margin:0;padding:0}
+.theorems li{padding:.82rem .95rem;border-bottom:1px solid var(--line);font-size:.8rem;overflow-wrap:anywhere}
+.theorems li:last-child{border-bottom:0}
+.terminal pre{min-height:0;padding-block:1rem}
+.footer{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding-block:1.4rem}
+.footer p,.footer a{font-size:.88rem}
+@media(max-width:820px){
+  .section-copy,.section-content{grid-column:1/-1}.section-content{margin-top:1.2rem}
+  .hero-copy{grid-column:1/span 8}.seal{grid-column:9/span 4}
+  .top nav{gap:12px}
+}
+@media(max-width:570px){
+  html{scroll-padding-top:6.1rem}
+  .top-inner{min-height:55px;flex-wrap:wrap;gap:.35rem;padding-block:.55rem}.top nav{order:3;width:100%;justify-content:space-between;margin:0;gap:.5rem}.top nav a{font-size:.75rem}.control{min-height:42px}
+  .hero-grid{min-height:0;gap:1.6rem;padding-block:2.65rem}
+  .hero-copy{grid-column:1/-1}
+  .seal{grid-column:1/-1;place-items:start}
+  .seal img{width:112px}
+  .hero-copy .micro{margin-bottom:.8rem}
+  h1{font-size:clamp(3.2rem,15vw,4.7rem)}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stat:nth-child(even){border-right:0}.stat:nth-child(-n+2){border-bottom:1px solid var(--line)}
+  .module-grid,.why-grid{grid-template-columns:1fr}
+  .tab{padding:.68rem .56rem;flex:1}
+  .tabpanel pre{padding:.8rem}
+  th,td{padding:.65rem .6rem}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+ <div class="wrap top-inner">
+  <a class="brand" href="#main"><img src="assets/geppetto-icon.png" alt="" width="30" height="30">Geppetto</a>
+  <nav aria-label="Sections"><a href="#why">Benefits</a><a href="#architecture">How it works</a><a href="#benchmarks">Benchmarks</a><a href="#audit">Audit</a><a href="#workflow">Workflow</a></nav>
+  <button class="control" id="theme" type="button" hidden>Light theme</button>
+ </div>
+</header>
+<main id="main">
+ <section class="hero" aria-labelledby="hero-title">
+  <div class="wrap">
+   <div class="hero-grid grid">
+    <div class="hero-copy">
+     <p class="micro">Lean 4 · Solana · Zero-Runtime Proofs</p>
+     <h1 id="hero-title">Geppetto</h1>
+     <p class="subtitle">Solana programs that are mathematically proven safe, smaller than Rust, and ready for Anchor clients.</p>
+     <p class="hero-detail">Stop choosing between tiny compute budgets and formal safety. Geppetto compiles Lean 4 directly to sBPF—catching missing signer, owner, and account-aliasing bugs at compile time, with zero heap allocation and zero extra CUs.</p>
+     <div class="hero-actions">
+      <a class="control control-primary" href="#why">See the benefits</a>
+      <a class="control control-link" href="#benchmarks">Compare benchmarks</a>
+     </div>
+    </div>
+    <figure class="seal"><img src="assets/geppetto-seal.png" width="512" height="512" alt="Pinocchio’s profile carved into a honey-wood seal, signed by Geppetto"></figure>
+   </div>
+   <div class="stats" aria-label="Proof points">
+    <article class="stat"><strong>5.7×</strong><h2>Smaller than Pinocchio</h2><p><code>552 B</code> vs <code>3,176 B</code> (<code>hello_solana.so</code> · <code>105 CUs</code>)</p></article>
+    <article class="stat"><strong>49</strong><h2>Kernel-checked proofs</h2><p><code>0 sorryAx</code> · verified in CI on every build</p></article>
+    <article class="stat"><strong>0 CUs</strong><h2>Safety overhead</h2><p>Capability checks erase to <code>UInt64</code> at compile time</p></article>
+    <article class="stat"><strong>100%</strong><h2>Pinocchio AMM parity</h2><p><code>364 / 364</code> randomized fuzz ops matched</p></article>
+   </div>
+  </div>
+ </section>
+ <section class="section" id="why" aria-labelledby="why-title">
+  <div class="wrap">
+   <div class="section-intro">
+    <span class="micro">01 / Why Geppetto</span>
+    <h2 id="why-title">Solana bugs happen when code, checks, and clients drift.</h2>
+    <p>In most Solana codebases, account validation, security invariants, and TypeScript client IDLs live in separate places. Geppetto unifies them so they cannot silently disagree.</p>
+   </div>
+   <div class="why-grid">
+    <article class="why-card">
+     <span class="micro">Benefit 01</span>
+     <h3>Catch exploits before deployment</h3>
+     <p>Missing signer, writable, owner, or duplicate-account checks become Lean type errors. Core DeFi invariants—like AMM constant-product <code>k</code> and escrow settlement—are proved mathematically, not just sampled by tests.</p>
+    </article>
+    <article class="why-card">
+     <span class="micro">Benefit 02</span>
+     <h3>Pinocchio-class speed without the footguns</h3>
+     <p>Safety capabilities are checked at compile time and erased before sBPF codegen. Programs run with zero heap allocation, sub-100 CU counters (<code>95 CUs</code>), and tiny binaries (<code>552 B</code>–<code>21.9 KB</code>).</p>
+    </article>
+    <article class="why-card">
+     <span class="micro">Benefit 03</span>
+     <h3>Keep Anchor’s TypeScript ergonomics</h3>
+     <p>Generate <code>@coral-xyz/anchor</code>-compatible JSON IDLs and compile-time SHA-256 discriminators from the same Lean schema—so frontend teams use <code>BorshCoder</code> as usual without Anchor’s on-chain size or CU cost.</p>
+    </article>
+   </div>
+  </div>
+ </section>
+ <section class="section" id="architecture" aria-labelledby="architecture-title">
+  <div class="wrap grid">
+   <div class="section-copy">
+    <span class="micro">02 / How it works</span>
+    <h2 id="architecture-title">One definition.<br>Three guarantees.</h2>
+    <p>Write a single <code>account_struct</code> and <code>anchor_accounts</code> schema. Geppetto derives runtime guards, the formal soundness proof, and the client IDL together.</p>
+    <ol class="feature-list">
+     <li><h3>Runtime validation</h3><p><code>@mut</code>, <code>@signer</code>, <code>@owner</code>, <code>@size</code>, <code>@disc</code>, <code>@has_one</code>, <code>@token_mint</code>, <code>@token_authority</code>. Capability evidence adds <code>0 CUs</code>. Runtime checks enforce the constraints.</p></li>
+     <li><h3>Kernel-checked proof</h3><p>Lean 4 checks <code>validate_sound</code> in the kernel.</p></li>
+     <li><h3>Drop-in Anchor TypeScript client</h3><p><code>anchor_ix_disc!</code> and <code>anchor_acc_disc!</code> compute SHA-256 discriminators at compile time. <code>Geppetto.Anchor.Idl</code> JSON is tested with <code>@coral-xyz/anchor</code>’s <code>BorshCoder</code>.</p></li>
+    </ol>
+   </div>
+   <div class="section-content panel">
+    <div class="panel-head"><span class="micro">Counter example</span><span class="code-status" id="code-status" role="status"></span><button class="control" id="copy-code" type="button" hidden>Copy</button></div>
+    <div class="tabs" id="output-tabs" aria-label="Schema and outputs" hidden>
+     <button class="tab" id="tab-schema" type="button" aria-controls="view-schema">Lean Schema</button>
+     <button class="tab" id="tab-proof" type="button" aria-controls="view-proof">Generated Proof</button>
+     <button class="tab" id="tab-idl" type="button" aria-controls="view-idl">Anchor JSON IDL</button>
+    </div>
+    <div class="tabpanel" id="view-schema" aria-labelledby="tab-schema">
+     <pre><code><span class="comment">-- Schematic Lean account definition</span>
+<span class="token">account_struct</span> Counter
+  authority : Pubkey
+  count     : UInt64
+
+<span class="token">anchor_accounts</span> Increment
+  counter   : Counter
+    <span class="token">@mut @owner @size @disc @has_one</span>(authority)
+  authority : AccountView
+    <span class="token">@signer</span></code></pre>
+    </div>
+    <div class="tabpanel" id="view-proof" aria-labelledby="tab-proof">
+     <pre><code><span class="comment">-- Schematic theorem statement</span>
+<span class="token">theorem</span> Increment.validate_sound :
+  validation_succeeds raw_accounts →
+    counter_is_writable ∧
+    counter_owner_matches ∧
+    counter_layout_matches ∧
+    counter_authority_matches ∧
+    authority_is_signer</code></pre>
+    </div>
+    <div class="tabpanel" id="view-idl" aria-labelledby="tab-idl">
+     <pre><code>{
+  "instructions": [{
+    "name": "increment",
+    "discriminator": [11, 18, 104, 9, 104, 174, 59, 33],
+    "accounts": [
+      { "name": "counter", "writable": true },
+      { "name": "authority", "signer": true }
+    ],
+    "args": []
+  }],
+  "accounts": [{
+    "name": "Counter",
+    "discriminator": [255, 176, 4, 245, 188, 253, 124, 25]
+  }]
+}</code></pre>
+    </div>
+    <p class="panel-note">Illustrative schema, proof statement, and IDL excerpt for the same instruction.</p>
+   </div>
+  </div>
+ </section>
+ <section class="section" id="safety" aria-labelledby="safety-title">
+  <div class="wrap grid">
+   <div class="section-copy">
+    <span class="micro">03 / Capability safety</span>
+    <h2 id="safety-title">Unchecked accounts won’t compile</h2>
+    <p><code>Geppetto.Safe</code> wraps raw accounts in private-constructor capability views. You cannot pass an unverified account into a CPI or PDA initializer—and the wrapper erases to a raw <code>UInt64</code> pointer at codegen.</p>
+    <span class="inline-proof">UInt64 at sBPF codegen · 0 extra CUs</span>
+   </div>
+   <div class="section-content panel">
+    <div class="panel-head"><span class="micro">Geppetto.Safe / Capability views</span></div>
+    <ul class="cap-grid">
+     <li><code>SignerView</code></li><li><code>WritableView</code></li>
+     <li><code>MutSignerView</code></li><li><code>EmptyView</code></li>
+     <li><code>AllocatableView</code></li><li><code>SystemProgView</code></li>
+     <li><code>TokenProgView</code></li><li><code>OwnedView</code></li>
+    </ul>
+   </div>
+  </div>
+ </section>
+ <section class="section" id="benchmarks" aria-labelledby="benchmarks-title">
+  <div class="wrap">
+   <div class="section-intro">
+    <span class="micro">04 / Benchmarks</span>
+    <h2 id="benchmarks-title">Smaller binaries, Pinocchio-class compute</h2>
+    <p>Every number below is measured on fresh sBPF v3 builds executed in LiteSVM (<code>17 / 17</code> tests passing).</p>
+   </div>
+   <div class="panel">
+    <div class="controls" id="benchmark-controls" hidden>
+     <div class="search"><label for="benchmark-search">Filter by program or instruction</label><input id="benchmark-search" type="search" spellcheck="false" placeholder="e.g. escrow or swap"></div>
+     <div class="filters" id="benchmark-filters" aria-label="Filter programs">
+      <button class="control" type="button" data-filter="all" aria-pressed="true">All</button><button class="control" type="button" data-filter="zero" aria-pressed="false">Zero stack</button><button class="control" type="button" data-filter="small" aria-pressed="false">≤ 3,000 B</button>
+     </div>
+    </div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Geppetto benchmark results">
+     <table class="build-table">
+      <thead><tr><th scope="col">Program</th><th scope="col">ELF size</th><th scope="col">Stack</th><th scope="col">Compute</th></tr></thead>
+      <tbody id="benchmark-rows">
+       <tr data-size="552" data-stack="0"><th scope="row">hello_solana.so</th><td>552 B</td><td>0 B</td><td>105 CUs</td></tr>
+       <tr data-size="1888" data-stack="0"><th scope="row">close_account.so</th><td>1,888 B</td><td>0 B</td><td>104 CUs · O(1) close</td></tr>
+       <tr data-size="2168" data-stack="16"><th scope="row">counter.so</th><td>2,168 B</td><td>16 B</td><td>init: 91 CUs · inc: 95 CUs · dec: 95 CUs</td></tr>
+       <tr data-size="2680" data-stack="8"><th scope="row">anchor_counter.so</th><td>2,680 B</td><td>8 B</td><td>init: 93 CUs · inc: 110 CUs</td></tr>
+       <tr data-size="2928" data-stack="384"><th scope="row">token_transfer.so</th><td>2,928 B</td><td>384 B</td><td>1,403 CUs · Token-2022: 3,095 CUs</td></tr>
+       <tr data-size="16224" data-stack="416"><th scope="row">escrow.so</th><td>16,224 B</td><td>416 B</td><td>make: 5,827 CUs · take: 4,755 CUs · refund: 3,231 CUs</td></tr>
+       <tr data-size="21936" data-stack="416"><th scope="row">amm.so</th><td>21,936 B</td><td>416 B</td><td>init: 4,714 CUs · deposit: 7,436 CUs · swap: 3,169 CUs · withdraw: 4,517 CUs</td></tr>
+       <tr id="no-results" hidden><td colspan="4">No matching programs.</td></tr>
+      </tbody>
+     </table>
+    </div>
+    <output id="benchmark-count" class="result-count mono" aria-live="polite" hidden>7 programs</output>
+   </div>
+   <div class="panel comparison table-wrap" tabindex="0" role="region" aria-label="Pinocchio binary size comparison">
+    <table>
+     <caption class="micro">Head-to-head / .so size</caption>
+     <thead><tr><th scope="col">Program</th><th scope="col">Pinocchio</th><th scope="col">Geppetto</th></tr></thead>
+     <tbody>
+      <tr><th scope="row">HelloSolana</th><td>3,176 B</td><td>552 B</td></tr>
+      <tr><th scope="row">Counter</th><td>4,800 B</td><td>2,168 B</td></tr>
+      <tr><th scope="row">TransferSol</th><td>5,864 B</td><td>2,424 B</td></tr>
+     </tbody>
+    </table>
+   </div>
+  </div>
+ </section>
+ <section class="section" id="modules" aria-labelledby="modules-title">
+  <div class="wrap">
+   <div class="section-intro"><span class="micro">05 / Standard library</span><h2 id="modules-title">Everything needed for real protocols</h2><p>Full SPL Token &amp; Token-2022 parity, live sysvar readers, dynamic remaining accounts, and proved 128-bit DeFi math.</p></div>
+   <div class="module-grid">
+    <article class="module"><h3>Core</h3><p><code>Geppetto.Entrypoint</code> exposes <code>lazyHeader</code>, <code>parse_accounts</code>, and a dynamic <code>AccountCursor</code> with <code>requireNonDup</code>. <code>Geppetto.AccountView</code> exposes <code>resize</code>, O(1) <code>close</code>, and <code>requireZeroDataSystem</code>. Also includes <code>Geppetto.Slice</code>, <code>Geppetto.Layout</code>, <code>Geppetto.Pda</code>, and <code>Geppetto.Cpi</code>.</p></article>
+    <article class="module"><h3>Sysvars</h3><p><code>Clock</code> with <code>slot</code> and <code>unixTimestamp</code>. Live <code>Rent.minimumBalance</code> via <code>sol_get_rent_sysvar</code>. Zero-copy readers for <code>EpochSchedule</code>, <code>SlotHashes</code>, and <code>Instructions</code>.</p></article>
+    <article class="module"><h3>SPL Token and Token-2022</h3><p><code>transfer</code>, <code>transferChecked</code>, <code>transferCheckedSigned</code>, <code>initializeMint2</code>, <code>setAuthority</code>, <code>freezeAccount</code>, <code>thawAccount</code>, <code>syncNative</code>, <code>mintToChecked</code>, <code>burnChecked</code>, <code>closeAccountExec</code>, <code>initializeAccount3</code>. Token-2022 TLV inspection and fees via <code>hasExtensions</code>, <code>requireNoExtensions</code>, <code>findTlvExtension</code>, and <code>transferCheckedWithFee</code>.</p></article>
+    <article class="module"><h3>Verified math</h3><p><code>Geppetto.Math</code> includes <code>checkedMul64</code>, <code>checkedSub64</code>, <code>checkedDiv64</code>, <code>mulDiv64</code> with <code>mulDiv64_spec</code> and <code>div128Loop_spec</code>, and <code>isqrt128</code> with <code>isqrt128_spec</code>. AMM invariant <code>amm_swap_preserves_k</code>.</p></article>
+   </div>
+  </div>
+ </section>
+ <section class="section" id="audit" aria-labelledby="audit-title">
+  <div class="wrap grid">
+   <div class="section-copy">
+    <span class="micro">06 / Formal verification</span>
+    <h2 id="audit-title">Automated audit gate</h2>
+    <p>Proofs aren’t optional docs—<code>make audit</code> runs in CI to block unproved <code>sorry</code>s, raw unsafe CPIs, and stack-frame overflows.</p>
+    <ol class="audit-list">
+     <li><h3>Lean axiom check</h3><p><code>49</code> audited theorems, <code>0 sorryAx</code>, <code>0 trustCompiler</code> / <code>ofReduceBool</code>.</p></li>
+     <li><h3>Example source scan</h3><p><code>0</code> <code>sorry</code>, <code>admit</code>, or raw <code>sysInvokeSignedC</code> in <code>GeppettoExamples/</code>.</p></li>
+     <li><h3>sBPF stack budget</h3><p><code>&lt; 3800 B</code> per stack frame.</p></li>
+    </ol>
+   </div>
+   <div class="section-content panel">
+    <div class="panel-head"><span class="micro">Named theorems</span></div>
+    <ul class="theorems mono">
+     <li>amm_handleSwap_preserves_k</li><li>amm_handleDeposit_security</li><li>amm_handleWithdraw_security</li><li>escrow_take_settlement_security</li><li>isqrt128_spec</li>
+    </ul>
+   </div>
+  </div>
+ </section>
+ <section class="section" id="workflow" aria-labelledby="workflow-title">
+  <div class="wrap grid">
+   <div class="section-copy"><span class="micro">07 / Developer workflow</span><h2 id="workflow-title">Fast local loop</h2><p>Typecheck, compile to sBPF, audit axioms, run LiteSVM + Anchor TS tests, and differential-fuzz against Pinocchio.</p></div>
+   <div class="section-content panel terminal">
+    <div class="panel-head"><span class="micro">Make targets</span><span class="code-status" id="workflow-status" role="status"></span><button class="control" id="copy-workflow" type="button" hidden>Copy</button></div>
+    <pre id="workflow-commands"><code>make check
+make build
+make audit
+make test
+make test-ts
+make diff-fuzz
+make idl
+make localnet-smoke</code></pre>
+   </div>
+  </div>
+ </section>
+</main>
+<footer class="wrap footer"><a href="https://github.com/lean4kim">lean4kim on GitHub</a><p>Compiled with <code>lean-svm</code>.</p></footer>
+<script>
+(() => {
+  'use strict';
+  const find = id => document.getElementById(id);
+  const root = document.documentElement;
+  const theme = find('theme');
+  const storageKey = 'geppetto-theme';
+
+  function setTheme(value) {
+    root.dataset.theme = value;
+    theme.textContent = value === 'dark' ? 'Light theme' : 'Dark theme';
+    document.querySelector('meta[name="theme-color"]').content = value === 'dark' ? '#0B0C0E' : '#F7F6F3';
+  }
+
+  let savedTheme;
+  try { savedTheme = localStorage.getItem(storageKey); } catch {}
+  setTheme(savedTheme === 'light' ? 'light' : 'dark');
+  theme.hidden = false;
+  theme.addEventListener('click', () => {
+    const value = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    setTheme(value);
+    try { localStorage.setItem(storageKey,value); } catch {}
+  });
+
+  const tabsContainer = find('output-tabs');
+  const tabs = Array.from(tabsContainer.querySelectorAll('button'));
+  const panels = tabs.map(tab => find(tab.getAttribute('aria-controls')));
+  const codeStatus = find('code-status');
+  let shown = 0;
+
+  function selectTab(index, focus = false) {
+    shown = index;
+    tabs.forEach((tab,i) => {
+      tab.setAttribute('aria-selected',String(i === index));
+      tab.tabIndex = i === index ? 0 : -1;
+      panels[i].hidden = i !== index;
+    });
+    codeStatus.textContent = '';
+    if (focus) tabs[index].focus();
+  }
+
+  tabsContainer.setAttribute('role','tablist');
+  tabs.forEach((tab,i) => {
+    tab.setAttribute('role','tab');
+    panels[i].setAttribute('role','tabpanel');
+    panels[i].tabIndex = 0;
+    tab.addEventListener('click',() => selectTab(i));
+    tab.addEventListener('keydown',event => {
+      const moves = {ArrowLeft:(i-1+tabs.length)%tabs.length,ArrowRight:(i+1)%tabs.length,Home:0,End:tabs.length-1};
+      if (!Object.hasOwn(moves,event.key)) return;
+      event.preventDefault();
+      selectTab(moves[event.key],true);
+    });
+  });
+  selectTab(0);
+  tabsContainer.hidden = false;
+
+  function enableCopy(button,label,getCode,status) {
+    button.hidden = false;
+    button.setAttribute('aria-label',label);
+    button.addEventListener('click',async () => {
+      const code = getCode();
+      try {
+        await navigator.clipboard.writeText(code.textContent.trim());
+        status.textContent = 'Copied';
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        status.textContent = 'Selected for copying';
+      }
+    });
+  }
+  enableCopy(find('copy-code'),'Copy selected example',() => panels[shown].querySelector('code'),codeStatus);
+  enableCopy(find('copy-workflow'),'Copy Make commands',() => find('workflow-commands').querySelector('code'),find('workflow-status'));
+
+  const search = find('benchmark-search');
+  const filters = Array.from(find('benchmark-filters').querySelectorAll('button'));
+  const rows = Array.from(find('benchmark-rows').querySelectorAll('[data-size]'));
+  const count = find('benchmark-count');
+  let activeFilter = 'all';
+
+  function updateBenchmarks() {
+    const query = search.value.trim().toLowerCase();
+    let matches = 0;
+    for (const row of rows) {
+      const passesFilter = activeFilter === 'all' ||
+        (activeFilter === 'zero' && Number(row.dataset.stack) === 0) ||
+        (activeFilter === 'small' && Number(row.dataset.size) <= 3000);
+      const visible = passesFilter && row.textContent.toLowerCase().includes(query);
+      row.hidden = !visible;
+      if (visible) matches += 1;
+    }
+    find('no-results').hidden = matches !== 0;
+    count.textContent = matches + (matches === 1 ? ' program' : ' programs');
+  }
+
+  search.addEventListener('input',updateBenchmarks);
+  filters.forEach(button => button.addEventListener('click',() => {
+    activeFilter = button.dataset.filter;
+    for (const option of filters) option.setAttribute('aria-pressed',String(option === button));
+    updateBenchmarks();
+  }));
+  find('benchmark-controls').hidden = false;
+  count.hidden = false;
+})();
+</script>
+</body>
+</html>
