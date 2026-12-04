@@ -357,6 +357,8 @@ macro_rules
     let mut fieldIds : Array Ident := #[]
     let mut idlTerms : Array (TSyntax `term) := #[]
     let mut checks : Array (TSyntax `term × TSyntax `term × TSyntax `term × TSyntax `term) := #[]
+    let mut ownedAccs : Array Name := #[]
+    let mut hasOneTargets : Array (Syntax × Name) := #[]
 
     for fld in fields do
       match fld with
@@ -364,6 +366,10 @@ macro_rules
         fieldIds := fieldIds.push acc
         let mut isMut := false
         let mut isSig := false
+        let mut hasOwner := false
+        let mut hasDisc := false
+        let mut hasEmpty := false
+        let mut isProg := false
         for attr in attrs.getElems do
           match attr with
           | `(anchor_attr| @mut) =>
@@ -383,6 +389,8 @@ macro_rules
               ← `(fun (s : LeanSVM.SvmState) => s.readU8 ($acc + LeanSVM.ABI.accIsSignerOffset) ≠ 0)
             )
           | `(anchor_attr| @owner) =>
+            hasOwner := true
+            ownedAccs := ownedAccs.push acc.getId
             checks := checks.push (
               ← `(Geppetto.AccountView.requireOwner $acc $progId Geppetto.ProgramError.illegalOwner),
               ← `(Geppetto.Verify.requireOwner_pure $acc $progId Geppetto.ProgramError.illegalOwner),
@@ -390,6 +398,7 @@ macro_rules
               ← `(fun (s : LeanSVM.SvmState) => LeanSVM.Verify.readPubkey s ($acc + LeanSVM.ABI.accOwnerOffset) = LeanSVM.Verify.readPubkey s $progId)
             )
           | `(anchor_attr| @empty) =>
+            hasEmpty := true
             checks := checks.push (
               ← `(Geppetto.AccountView.requireEmpty $acc Geppetto.ProgramError.accountAlreadyInitialized),
               ← `(Geppetto.Verify.requireEmpty_pure $acc Geppetto.ProgramError.accountAlreadyInitialized),
@@ -404,6 +413,7 @@ macro_rules
               ← `(fun (s : LeanSVM.SvmState) => s.readU64 ($acc + LeanSVM.ABI.accDataLenOffset) = $sz)
             )
           | `(anchor_attr| @disc $d:term) =>
+            hasDisc := true
             checks := checks.push (
               ← `(Geppetto.Anchor.requireDiscriminator $acc $d Geppetto.ProgramError.invalidAccountData),
               ← `(Geppetto.Anchor.requireDiscriminator_pure $acc $d Geppetto.ProgramError.invalidAccountData),
@@ -411,6 +421,7 @@ macro_rules
               ← `(fun (s : LeanSVM.SvmState) => s.readU64 ($acc + LeanSVM.ABI.accDataOffset) = $d)
             )
           | `(anchor_attr| @has_one $tgt:ident $off:term) =>
+            hasOneTargets := hasOneTargets.push (attr, tgt.getId)
             checks := checks.push (
               ← `(Geppetto.Anchor.requireHasOne $tgt $off $acc Geppetto.ProgramError.missingRequiredSignature),
               ← `(Geppetto.Anchor.requireHasOne_pure $tgt $off $acc Geppetto.ProgramError.missingRequiredSignature),
@@ -418,6 +429,7 @@ macro_rules
               ← `(fun (s : LeanSVM.SvmState) => LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.dataPtr $tgt + $off) = LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.keyPtr $acc))
             )
           | `(anchor_attr| @sysProg) =>
+            isProg := true
             checks := checks.push (
               ← `(Geppetto.System.checkProgram $acc),
               ← `(LeanSVM.Verify.PureM.checkSystemProg $acc),
@@ -425,6 +437,7 @@ macro_rules
               ← `(fun (_ : LeanSVM.SvmState) => True)
             )
           | `(anchor_attr| @tokProg) =>
+            isProg := true
             checks := checks.push (
               ← `(Geppetto.Token.checkProgramOr2022 $acc),
               ← `(LeanSVM.Verify.PureM.checkTokenOr2022Prog $acc),
@@ -446,12 +459,22 @@ macro_rules
               ← `(fun (s : LeanSVM.SvmState) => LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.dataPtr $acc + 32) = LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.keyPtr $ownerAcc))
             )
           | stx => Macro.throwErrorAt stx "unknown anchor_accounts attribute; expected one of: @mut, @signer, @owner, @empty, @size <n>, @disc <u64>, @has_one <acc> <off>, @token_mint <mintAcc>, @token_authority <ownerAcc>, @sysProg, @tokProg"
+        -- Compile-time safety rails
+        if hasDisc && !hasOwner then
+          Macro.throwErrorAt acc "safety error: @disc requires @owner on the same account (prevents fake-owner spoofing)"
+        if hasEmpty && (hasOwner || hasDisc) then
+          Macro.throwErrorAt acc "safety error: @empty cannot be combined with @owner or @disc"
+        if isProg && isMut then
+          Macro.throwErrorAt acc "safety error: program accounts (@sysProg/@tokProg) must not be @mut"
         let accStr := Lean.quote acc.getId.toString
         let wBool := if isMut then mkIdent `true else mkIdent `false
         let sBool := if isSig then mkIdent `true else mkIdent `false
         idlTerms := idlTerms.push (← `({ name := $accStr, writable := $wBool, signer := $sBool }))
       | _ => Macro.throwUnsupported
 
+    for (stx, tgtName) in hasOneTargets do
+      if !ownedAccs.contains tgtName then
+        Macro.throwErrorAt stx s!"safety error: @has_one target `{tgtName}` must declare @owner in the same anchor_accounts block"
     let idlId := Lean.mkIdent (ctx.getId ++ `idlAccounts)
     let valId := Lean.mkIdent (ctx.getId ++ `validate)
     let sndId := Lean.mkIdent (ctx.getId ++ `validate_sound)

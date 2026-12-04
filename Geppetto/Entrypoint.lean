@@ -7,6 +7,7 @@
 import LeanSVM
 import Geppetto.Error
 import Geppetto.Slice
+import Geppetto.AccountView
 
 namespace Geppetto.Entrypoint
 
@@ -30,5 +31,29 @@ open LeanSVM
   let cursor := Input.firstAccount input
   let (ixSlice, progIdPtr) ← Input.parse0 input
   return (numAccs, cursor, ixSlice.ptr, ixSlice.len, progIdPtr)
+
+
+/-- Safe-by-default account parser for arbitrary `N` accounts inside a `do` block:
+    checks `numAccounts >= N`, walks `nextCursor` sequentially, and enforces `requireNonDup`
+    on every parsed account so duplicate-account aliasing cannot be forgotten. -/
+syntax "parse_accounts " term " => " "[" ident,+ "]" : doElem
+
+macro_rules
+  | `(doElem| parse_accounts $input:term => [$accs,*]) => do
+    let elems := accs.getElems
+    let nLit := Lean.Syntax.mkNumLit (toString elems.size)
+    let mut stmts : Array (Lean.TSyntax `Lean.Parser.Term.doSeqItem) := #[]
+    stmts := stmts.push (← `(Lean.Parser.Term.doSeqItem| let __numAccs ← LeanSVM.Input.numAccounts $input))
+    stmts := stmts.push (← `(Lean.Parser.Term.doSeqItem| Geppetto.require (__numAccs >= $nLit) Geppetto.ProgramError.notEnoughAccountKeys))
+    for i in [:elems.size] do
+      let cur := elems[i]!
+      if i == 0 then
+        stmts := stmts.push (← `(Lean.Parser.Term.doSeqItem| let $cur := LeanSVM.Input.firstAccount $input))
+      else
+        let prev := elems[i - 1]!
+        stmts := stmts.push (← `(Lean.Parser.Term.doSeqItem| let $cur ← LeanSVM.AccountView.nextCursor $prev))
+    for cur in elems do
+      stmts := stmts.push (← `(Lean.Parser.Term.doSeqItem| Geppetto.AccountView.requireNonDup $cur))
+    `(doElem| do $stmts*)
 
 end Geppetto.Entrypoint

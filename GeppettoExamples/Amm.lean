@@ -106,30 +106,7 @@ abbrev OFF_BUMP    : UInt64 := Pool.off_bump
     SolanaM Unit := do
   -- Accounts: [user(0), pool(1), mintA(2), mintB(3), lpMint(4), vaultA(5), vaultB(6),
   --            userAtaA(7), userAtaB(8), userLpAta(9), tokProg(10)]
-  let n ← Input.numAccounts input
-  Geppetto.require (n >= 11) ProgramError.notEnoughAccountKeys
-  let user := Input.firstAccount input
-  let pool ← LeanSVM.AccountView.nextCursor user
-  let mintA ← LeanSVM.AccountView.nextCursor pool
-  let mintB ← LeanSVM.AccountView.nextCursor mintA
-  let lpMint ← LeanSVM.AccountView.nextCursor mintB
-  let vaultA ← LeanSVM.AccountView.nextCursor lpMint
-  let vaultB ← LeanSVM.AccountView.nextCursor vaultA
-  let userAtaA ← LeanSVM.AccountView.nextCursor vaultB
-  let userAtaB ← LeanSVM.AccountView.nextCursor userAtaA
-  let userLpAta ← LeanSVM.AccountView.nextCursor userAtaB
-  let tokProg ← LeanSVM.AccountView.nextCursor userLpAta
-  Geppetto.AccountView.requireNonDup user
-  Geppetto.AccountView.requireNonDup pool
-  Geppetto.AccountView.requireNonDup mintA
-  Geppetto.AccountView.requireNonDup mintB
-  Geppetto.AccountView.requireNonDup lpMint
-  Geppetto.AccountView.requireNonDup vaultA
-  Geppetto.AccountView.requireNonDup vaultB
-  Geppetto.AccountView.requireNonDup userAtaA
-  Geppetto.AccountView.requireNonDup userAtaB
-  Geppetto.AccountView.requireNonDup userLpAta
-  Geppetto.AccountView.requireNonDup tokProg
+  parse_accounts input => [user, pool, mintA, mintB, lpMint, vaultA, vaultB, userAtaA, userAtaB, userLpAta, tokProg]
   Geppetto.AccountView.requireSigner user
   Geppetto.Token.checkProgramOr2022 tokProg
   verifyPoolAccounts pool mintA mintB lpMint progId
@@ -168,26 +145,7 @@ abbrev OFF_BUMP    : UInt64 := Pool.off_bump
     SolanaM Unit := do
   -- Accounts: [user(0), pool(1), mintA(2), mintB(3), vaultA(4), vaultB(5),
   --            userAtaA(6), userAtaB(7), tokProg(8)]
-  let n ← Input.numAccounts input
-  Geppetto.require (n >= 9) ProgramError.notEnoughAccountKeys
-  let user := Input.firstAccount input
-  let pool ← LeanSVM.AccountView.nextCursor user
-  let mintA ← LeanSVM.AccountView.nextCursor pool
-  let mintB ← LeanSVM.AccountView.nextCursor mintA
-  let vaultA ← LeanSVM.AccountView.nextCursor mintB
-  let vaultB ← LeanSVM.AccountView.nextCursor vaultA
-  let userAtaA ← LeanSVM.AccountView.nextCursor vaultB
-  let userAtaB ← LeanSVM.AccountView.nextCursor userAtaA
-  let tokProg ← LeanSVM.AccountView.nextCursor userAtaB
-  Geppetto.AccountView.requireNonDup user
-  Geppetto.AccountView.requireNonDup pool
-  Geppetto.AccountView.requireNonDup mintA
-  Geppetto.AccountView.requireNonDup mintB
-  Geppetto.AccountView.requireNonDup vaultA
-  Geppetto.AccountView.requireNonDup vaultB
-  Geppetto.AccountView.requireNonDup userAtaA
-  Geppetto.AccountView.requireNonDup userAtaB
-  Geppetto.AccountView.requireNonDup tokProg
+  parse_accounts input => [user, pool, mintA, mintB, vaultA, vaultB, userAtaA, userAtaB, tokProg]
   Geppetto.AccountView.requireSigner user
   Geppetto.Token.checkProgramOr2022 tokProg
   Geppetto.AccountView.requireOwner pool progId
@@ -241,30 +199,7 @@ abbrev OFF_BUMP    : UInt64 := Pool.off_bump
     SolanaM Unit := do
   -- Accounts: [user(0), pool(1), mintA(2), mintB(3), lpMint(4), vaultA(5), vaultB(6),
   --            userAtaA(7), userAtaB(8), userLpAta(9), tokProg(10)]
-  let n ← Input.numAccounts input
-  Geppetto.require (n >= 11) ProgramError.notEnoughAccountKeys
-  let user := Input.firstAccount input
-  let pool ← LeanSVM.AccountView.nextCursor user
-  let mintA ← LeanSVM.AccountView.nextCursor pool
-  let mintB ← LeanSVM.AccountView.nextCursor mintA
-  let lpMint ← LeanSVM.AccountView.nextCursor mintB
-  let vaultA ← LeanSVM.AccountView.nextCursor lpMint
-  let vaultB ← LeanSVM.AccountView.nextCursor vaultA
-  let userAtaA ← LeanSVM.AccountView.nextCursor vaultB
-  let userAtaB ← LeanSVM.AccountView.nextCursor userAtaA
-  let userLpAta ← LeanSVM.AccountView.nextCursor userAtaB
-  let tokProg ← LeanSVM.AccountView.nextCursor userLpAta
-  Geppetto.AccountView.requireNonDup user
-  Geppetto.AccountView.requireNonDup pool
-  Geppetto.AccountView.requireNonDup mintA
-  Geppetto.AccountView.requireNonDup mintB
-  Geppetto.AccountView.requireNonDup lpMint
-  Geppetto.AccountView.requireNonDup vaultA
-  Geppetto.AccountView.requireNonDup vaultB
-  Geppetto.AccountView.requireNonDup userAtaA
-  Geppetto.AccountView.requireNonDup userAtaB
-  Geppetto.AccountView.requireNonDup userLpAta
-  Geppetto.AccountView.requireNonDup tokProg
+  parse_accounts input => [user, pool, mintA, mintB, lpMint, vaultA, vaultB, userAtaA, userAtaB, userLpAta, tokProg]
   Geppetto.AccountView.requireSigner user
   Geppetto.Token.checkProgramOr2022 tokProg
   verifyPoolAccounts pool mintA mintB lpMint progId
