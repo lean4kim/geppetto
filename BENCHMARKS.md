@@ -26,10 +26,10 @@ Measured directly on compiled sBPF v3 `.so` binaries in `LiteSVM` (`0` heap allo
 | `TokenVault` | `withdraw (Clock + PDA Token)` | 7152 | 1942 |
 | `MintAndBurn` | `mint_to` | 3144 | 1323 |
 | `MintAndBurn` | `burn` | 3144 | 1318 |
-| `Amm` | `initialize` | 18264 | 4197 |
-| `Amm` | `deposit` | 18264 | 4593 |
-| `Amm` | `swap` | 18264 | 3060 |
-| `Amm` | `withdraw` | 18264 | 4362 |
+| `Amm` | `initialize` | 16904 | 1878 |
+| `Amm` | `deposit` | 16904 | 4567 |
+| `Amm` | `swap` | 16904 | 3060 |
+| `Amm` | `withdraw` | 16904 | 4341 |
 
 ## 2. Same-Machine Head-to-Head: Rust Pinocchio vs. Geppetto (Measured in LiteSVM)
 
@@ -40,10 +40,10 @@ Measured directly on compiled sBPF v3 `.so` binaries in `LiteSVM` (`0` heap allo
 | `Counter` | `increment` | 4800 B | 2168 B | 97 | 95 |
 | `Counter` | `decrement` | 4800 B | 2168 B | 95 | 95 |
 | `TransferSol` | `transfer_cpi` | 5864 B | 2424 B | 1388 | 1267 |
-| `Amm` | `initialize` | 33272 B | 18264 B | 3094 | 4197 |
-| `Amm` | `deposit` | 33272 B | 18264 B | 4453 | 4593 |
-| `Amm` | `swap` | 33272 B | 18264 B | 3269 | 3060 |
-| `Amm` | `withdraw` | 33272 B | 18264 B | 4496 | 4362 |
+| `Amm` | `initialize` | 33272 B | 16904 B | 3094 | 1878 |
+| `Amm` | `deposit` | 33272 B | 16904 B | 4453 | 4567 |
+| `Amm` | `swap` | 33272 B | 16904 B | 3269 | 3060 |
+| `Amm` | `withdraw` | 33272 B | 16904 B | 4496 | 4341 |
 
 ## 3. Geppetto vs. Published Rust Pinocchio & Native/Anchor Baselines
 

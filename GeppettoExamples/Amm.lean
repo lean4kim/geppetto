@@ -113,7 +113,8 @@ decreasing_by all_goals exact ui64_sub_one_lt (fun h0 => by simp_all)
 
 /-- Checked 64-bit multiplication `a * b`. -/
 @[inline] def checkedMul64 (a b : UInt64) : SolanaM UInt64 := do
-  if a == 0 || b == 0 then return 0
+  if (a ||| b) >>> 32 == 0 then return a * b
+  else if a == 0 || b == 0 then return 0
   else do
     let res := a * b
     Geppetto.require (res / a == b) ProgramError.arithmeticOverflow
@@ -160,7 +161,7 @@ decreasing_by all_goals exact ui64_sub_one_lt (fun h0 => by simp_all)
     tagBuf 4 (LeanSVM.AccountView.keyPtr mintA) 32 (LeanSVM.AccountView.keyPtr mintB) 32 bump
   let sbuf ← stackAlloc 96
   let signersArr ← writePoolSigner sbuf (LeanSVM.AccountView.keyPtr mintA) (LeanSVM.AccountView.keyPtr mintB) bump
-  Geppetto.System.createPdaAccount sysProg payer pool progId POOL_SIZE signersArr 1
+  Geppetto.System.createAccountSigned sysProg payer pool (Geppetto.System.rentExemptMinimum POOL_SIZE) POOL_SIZE progId signersArr 1
   LeanSVM.AccountView.writeDataU64 pool OFF_DISC POOL_DISC
   pubkeyCopy (LeanSVM.AccountView.dataPtr pool + OFF_MINT_A) (LeanSVM.AccountView.keyPtr mintA)
   pubkeyCopy (LeanSVM.AccountView.dataPtr pool + OFF_MINT_B) (LeanSVM.AccountView.keyPtr mintB)
@@ -205,14 +206,6 @@ decreasing_by all_goals exact ui64_sub_one_lt (fun h0 => by simp_all)
   Geppetto.AccountView.requireWritable userAtaA
   Geppetto.AccountView.requireWritable userAtaB
   Geppetto.AccountView.requireWritable userLpAta
-  Geppetto.AccountView.requireMinDataLen mintA Geppetto.Token.MINT_LEN
-  Geppetto.AccountView.requireMinDataLen mintB Geppetto.Token.MINT_LEN
-  Geppetto.AccountView.requireMinDataLen lpMint Geppetto.Token.MINT_LEN
-  Geppetto.AccountView.requireMinDataLen vaultA Geppetto.Token.TOKEN_ACCOUNT_LEN
-  Geppetto.AccountView.requireMinDataLen vaultB Geppetto.Token.TOKEN_ACCOUNT_LEN
-  Geppetto.AccountView.requireMinDataLen userAtaA Geppetto.Token.TOKEN_ACCOUNT_LEN
-  Geppetto.AccountView.requireMinDataLen userAtaB Geppetto.Token.TOKEN_ACCOUNT_LEN
-  Geppetto.AccountView.requireMinDataLen userLpAta Geppetto.Token.TOKEN_ACCOUNT_LEN
   let (amountA, off1) ← Geppetto.Slice.readU64 payloadPtr payloadLen 0
   let (amountB, off2) ← Geppetto.Slice.readU64 payloadPtr payloadLen off1
   let (minLp, _) ← Geppetto.Slice.readU64 payloadPtr payloadLen off2
@@ -348,14 +341,6 @@ decreasing_by all_goals exact ui64_sub_one_lt (fun h0 => by simp_all)
   Geppetto.AccountView.requireWritable userAtaA
   Geppetto.AccountView.requireWritable userAtaB
   Geppetto.AccountView.requireWritable userLpAta
-  Geppetto.AccountView.requireMinDataLen mintA Geppetto.Token.MINT_LEN
-  Geppetto.AccountView.requireMinDataLen mintB Geppetto.Token.MINT_LEN
-  Geppetto.AccountView.requireMinDataLen lpMint Geppetto.Token.MINT_LEN
-  Geppetto.AccountView.requireMinDataLen vaultA Geppetto.Token.TOKEN_ACCOUNT_LEN
-  Geppetto.AccountView.requireMinDataLen vaultB Geppetto.Token.TOKEN_ACCOUNT_LEN
-  Geppetto.AccountView.requireMinDataLen userAtaA Geppetto.Token.TOKEN_ACCOUNT_LEN
-  Geppetto.AccountView.requireMinDataLen userAtaB Geppetto.Token.TOKEN_ACCOUNT_LEN
-  Geppetto.AccountView.requireMinDataLen userLpAta Geppetto.Token.TOKEN_ACCOUNT_LEN
   let (lpAmount, off1) ← Geppetto.Slice.readU64 payloadPtr payloadLen 0
   let (minA, off2) ← Geppetto.Slice.readU64 payloadPtr payloadLen off1
   let (minB, _) ← Geppetto.Slice.readU64 payloadPtr payloadLen off2

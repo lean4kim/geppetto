@@ -59,6 +59,26 @@ open LeanSVM.CPI
   writeInstruction buf (LeanSVM.AccountView.keyPtr sysProg) metas 2 data 52
   Geppetto.Cpi.invoke buf infos 2
 
+/-- `SystemProgram::CreateAccount` (opcode 0) signed by PDA `newAcc` (1 CPI; caller must verify `requireEmpty newAcc`). -/
+@[noinline] def createAccountSigned (sysProg payer newAcc : AccountView)
+    (lamports space : UInt64) (ownerProgIdPtr : Ptr)
+    (signersPtr signersLen : UInt64) : SolanaM Unit := do
+  -- 40B ix + 32B metas + 112B infos + 52B data = 236 -> 240B
+  let buf ← stackAlloc 240
+  let metas := buf + 40
+  let infos := buf + 72
+  let data  := buf + 184
+  storeU32 data 0 0
+  storeU64 data 4 lamports
+  storeU64 data 12 space
+  pubkeyCopy (data + 20) ownerProgIdPtr
+  writeMeta metas        payer  1 1
+  writeMeta (metas + 16) newAcc 1 1
+  writeAccountInfo infos        payer
+  writeAccountInfo (infos + 56) newAcc
+  writeInstruction buf (LeanSVM.AccountView.keyPtr sysProg) metas 2 data 52
+  Geppetto.Cpi.invokeSigned buf infos 2 signersPtr signersLen
+
 /-- Rent-exempt PDA creation via `Transfer + Allocate + Assign` (immune to pre-funding griefing). -/
 @[noinline] def createPdaAccount (sysProg payer pdaAcc : AccountView)
     (ownerProgIdPtr : Ptr) (space : UInt64)
