@@ -7,7 +7,12 @@ EXAMPLES_SO := \
 	build/hello_solana.so \
 	build/checking_accounts.so \
 	build/counter.so \
-	build/close_account.so
+	build/close_account.so \
+	build/create_account.so \
+	build/transfer_sol.so \
+	build/pda_rent_payer.so \
+	build/token_transfer.so \
+	build/escrow.so
 
 check:
 	$(LAKE) build Geppetto GeppettoExamples
@@ -29,6 +34,26 @@ build/counter.so: GeppettoExamples/Counter.lean Geppetto/*.lean
 build/close_account.so: GeppettoExamples/CloseAccount.lean Geppetto/*.lean
 	mkdir -p build
 	$(LAKE) exe lean-svm build GeppettoExamples.CloseAccount GeppettoExamples.CloseAccount.entrypoint -o $@
+
+build/create_account.so: GeppettoExamples/CreateAccount.lean Geppetto/*.lean
+	mkdir -p build
+	$(LAKE) exe lean-svm build GeppettoExamples.CreateAccount GeppettoExamples.CreateAccount.entrypoint -o $@
+
+build/transfer_sol.so: GeppettoExamples/TransferSol.lean Geppetto/*.lean
+	mkdir -p build
+	$(LAKE) exe lean-svm build GeppettoExamples.TransferSol GeppettoExamples.TransferSol.entrypoint -o $@
+
+build/pda_rent_payer.so: GeppettoExamples/PdaRentPayer.lean Geppetto/*.lean
+	mkdir -p build
+	$(LAKE) exe lean-svm build GeppettoExamples.PdaRentPayer GeppettoExamples.PdaRentPayer.entrypoint -o $@
+
+build/token_transfer.so: GeppettoExamples/TokenTransfer.lean Geppetto/*.lean
+	mkdir -p build
+	$(LAKE) exe lean-svm build GeppettoExamples.TokenTransfer GeppettoExamples.TokenTransfer.entrypoint -o $@
+
+build/escrow.so: GeppettoExamples/Escrow.lean Geppetto/*.lean
+	mkdir -p build
+	$(LAKE) exe lean-svm build GeppettoExamples.Escrow GeppettoExamples.Escrow.entrypoint -o $@
 
 test: build
 	cargo run --release --manifest-path tests/Cargo.toml --bin geppetto-tests

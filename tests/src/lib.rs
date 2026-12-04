@@ -7,6 +7,15 @@ use solana_message::{Message, VersionedMessage};
 use solana_signer::Signer;
 use solana_transaction::versioned::VersionedTransaction;
 use std::path::PathBuf;
+use std::str::FromStr;
+
+pub fn system_program_id() -> Address {
+    Address::from_str("11111111111111111111111111111111").unwrap()
+}
+
+pub fn token_program_id() -> Address {
+    Address::from_str("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA").unwrap()
+}
 
 pub fn build_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -63,4 +72,36 @@ pub fn set_program_account(
         },
     )
     .unwrap();
+}
+
+pub fn create_spl_mint(svm: &mut LiteSVM, authority: &Address, decimals: u8) -> Address {
+    let mint = Keypair::new().pubkey();
+    let mut data = vec![0u8; 82];
+    data[0..4].copy_from_slice(&1u32.to_le_bytes());
+    data[4..36].copy_from_slice(authority.as_ref());
+    data[44] = decimals;
+    data[45] = 1; // is_initialized
+    set_program_account(svm, mint, token_program_id(), data, 2_000_000);
+    mint
+}
+
+pub fn create_spl_token_account(
+    svm: &mut LiteSVM,
+    mint: &Address,
+    owner: &Address,
+    amount: u64,
+) -> Address {
+    let acc = Keypair::new().pubkey();
+    let mut data = vec![0u8; 165];
+    data[0..32].copy_from_slice(mint.as_ref());
+    data[32..64].copy_from_slice(owner.as_ref());
+    data[64..72].copy_from_slice(&amount.to_le_bytes());
+    data[108] = 1; // AccountState::Initialized
+    set_program_account(svm, acc, token_program_id(), data, 2_500_000);
+    acc
+}
+
+pub fn read_token_amount(svm: &LiteSVM, acc: &Address) -> u64 {
+    let account = svm.get_account(acc).expect("token account missing");
+    u64::from_le_bytes(account.data[64..72].try_into().unwrap())
 }

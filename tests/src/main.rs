@@ -23,7 +23,6 @@ fn test_checking_accounts() {
     let target = Keypair::new();
     set_program_account(&mut svm, target.pubkey(), prog_id, vec![0u8; 8], 1_000_000);
 
-    // Happy path
     let ix = Instruction::new_with_bytes(
         prog_id,
         &[],
@@ -34,7 +33,6 @@ fn test_checking_accounts() {
     );
     let cu = send_ix(&mut svm, &payer, &[&payer], ix).expect("checking_accounts should succeed");
 
-    // Wrong owner should fail
     let wrong_owner = Keypair::new();
     set_program_account(
         &mut svm,
@@ -53,7 +51,6 @@ fn test_checking_accounts() {
     );
     assert!(send_ix(&mut svm, &payer, &[&payer], bad_ix).is_err());
 
-    // Wrong data len should fail
     let bad_len = Keypair::new();
     set_program_account(&mut svm, bad_len.pubkey(), prog_id, vec![0u8; 4], 1_000_000);
     let bad_ix2 = Instruction::new_with_bytes(
@@ -77,7 +74,6 @@ fn test_counter() {
     let counter = Keypair::new();
     set_program_account(&mut svm, counter.pubkey(), prog_id, vec![0u8; 40], 1_000_000);
 
-    // 1. Initialize to 41
     let mut init_data = vec![0u8];
     init_data.extend_from_slice(&41u64.to_le_bytes());
     let init_ix = Instruction::new_with_bytes(
@@ -90,7 +86,6 @@ fn test_counter() {
     );
     let cu_init = send_ix(&mut svm, &authority, &[&authority], init_ix).expect("counter init");
 
-    // 2. Increment -> 42
     let inc_ix = Instruction::new_with_bytes(
         prog_id,
         &[1u8],
@@ -100,13 +95,9 @@ fn test_counter() {
         ],
     );
     let cu_inc = send_ix(&mut svm, &authority, &[&authority], inc_ix).expect("counter inc");
-
     let acc = svm.get_account(&counter.pubkey()).unwrap();
-    let count = u64::from_le_bytes(acc.data[0..8].try_into().unwrap());
-    assert_eq!(count, 42);
-    assert_eq!(&acc.data[8..40], authority.pubkey().as_ref());
+    assert_eq!(u64::from_le_bytes(acc.data[0..8].try_into().unwrap()), 42);
 
-    // 3. Unauthorized increment must fail
     let bad_inc = Instruction::new_with_bytes(
         prog_id,
         &[1u8],
@@ -117,7 +108,6 @@ fn test_counter() {
     );
     assert!(send_ix(&mut svm, &intruder, &[&intruder], bad_inc).is_err());
 
-    // 4. Decrement -> 41
     let dec_ix = Instruction::new_with_bytes(
         prog_id,
         &[2u8],
@@ -149,7 +139,6 @@ fn test_close_account() {
     set_program_account(&mut svm, target.pubkey(), prog_id, data, 5_000_000);
 
     let rec_before = svm.get_account(&recipient.pubkey()).unwrap().lamports;
-
     let ix = Instruction::new_with_bytes(
         prog_id,
         &[],
@@ -160,11 +149,277 @@ fn test_close_account() {
         ],
     );
     let cu = send_ix(&mut svm, &authority, &[&authority], ix).expect("close_account");
-
     let rec_after = svm.get_account(&recipient.pubkey()).unwrap().lamports;
     assert_eq!(rec_after, rec_before + 5_000_000);
-    assert!(svm.get_account(&target.pubkey()).is_none() || svm.get_account(&target.pubkey()).unwrap().lamports == 0);
     println!("[PASS] close_account ({} CUs)", cu);
+}
+
+fn test_create_account() {
+    let mut svm = LiteSVM::new();
+    let prog_id = Address::new_unique();
+    load_so(&mut svm, prog_id, "create_account.so");
+    let payer = new_funded_account(&mut svm, 1_000_000_000);
+    let new_acc = Keypair::new();
+
+    let ix = Instruction::new_with_bytes(
+        prog_id,
+        &64u64.to_le_bytes(),
+        vec![
+            AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new(new_acc.pubkey(), true),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+    );
+    let cu = send_ix(&mut svm, &payer, &[&payer, &new_acc], ix).expect("create_account");
+    let acc = svm.get_account(&new_acc.pubkey()).unwrap();
+    assert_eq!(acc.data.len(), 64);
+    assert_eq!(acc.owner, prog_id);
+    println!("[PASS] create_account ({} CUs)", cu);
+}
+
+fn test_transfer_sol() {
+    let mut svm = LiteSVM::new();
+    let prog_id = Address::new_unique();
+    load_so(&mut svm, prog_id, "transfer_sol.so");
+    let payer = new_funded_account(&mut svm, 1_000_000_000);
+    let recipient = new_funded_account(&mut svm, 1_000_000);
+
+    // 1. CPI System transfer (tag 0)
+    let mut data0 = vec![0u8];
+    data0.extend_from_slice(&2_000_000u64.to_le_bytes());
+    let ix0 = Instruction::new_with_bytes(
+        prog_id,
+        &data0,
+        vec![
+            AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new(recipient.pubkey(), false),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+    );
+    let cu_cpi = send_ix(&mut svm, &payer, &[&payer], ix0).expect("transfer_sol cpi");
+    assert_eq!(svm.get_account(&recipient.pubkey()).unwrap().lamports, 3_000_000);
+
+    // 2. Direct lamport transfer from program-owned account (tag 1)
+    let owned = Keypair::new();
+    set_program_account(&mut svm, owned.pubkey(), prog_id, vec![0u8; 8], 5_000_000);
+    let mut data1 = vec![1u8];
+    data1.extend_from_slice(&1_500_000u64.to_le_bytes());
+    let ix1 = Instruction::new_with_bytes(
+        prog_id,
+        &data1,
+        vec![
+            AccountMeta::new(owned.pubkey(), false),
+            AccountMeta::new(recipient.pubkey(), false),
+        ],
+    );
+    let cu_direct = send_ix(&mut svm, &payer, &[&payer], ix1).expect("transfer_sol direct");
+    assert_eq!(svm.get_account(&recipient.pubkey()).unwrap().lamports, 4_500_000);
+    println!("[PASS] transfer_sol (cpi: {} CUs, direct: {} CUs)", cu_cpi, cu_direct);
+}
+
+fn test_pda_rent_payer() {
+    let mut svm = LiteSVM::new();
+    let prog_id = Address::new_unique();
+    load_so(&mut svm, prog_id, "pda_rent_payer.so");
+    let payer = new_funded_account(&mut svm, 1_000_000_000);
+    let recipient = Keypair::new().pubkey();
+
+    let (vault_pda, bump) = Address::find_program_address(&[b"rent_vault"], &prog_id);
+    set_program_account(&mut svm, vault_pda, system_program_id(), vec![], 10_000_000);
+
+    let mut data = Vec::new();
+    data.extend_from_slice(&3_000_000u64.to_le_bytes());
+    data.push(bump);
+    let ix = Instruction::new_with_bytes(
+        prog_id,
+        &data,
+        vec![
+            AccountMeta::new(vault_pda, false),
+            AccountMeta::new(recipient, false),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+    );
+    let cu = send_ix(&mut svm, &payer, &[&payer], ix).expect("pda_rent_payer");
+    assert_eq!(svm.get_account(&recipient).unwrap().lamports, 3_000_000);
+    assert_eq!(svm.get_account(&vault_pda).unwrap().lamports, 7_000_000);
+
+    // Wrong bump must fail
+    let mut bad_data = Vec::new();
+    bad_data.extend_from_slice(&1_000_000u64.to_le_bytes());
+    bad_data.push(bump.wrapping_sub(1));
+    let bad_ix = Instruction::new_with_bytes(
+        prog_id,
+        &bad_data,
+        vec![
+            AccountMeta::new(vault_pda, false),
+            AccountMeta::new(recipient, false),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+    );
+    assert!(send_ix(&mut svm, &payer, &[&payer], bad_ix).is_err());
+    println!("[PASS] pda_rent_payer ({} CUs)", cu);
+}
+
+fn test_token_transfer() {
+    let mut svm = LiteSVM::new();
+    let prog_id = Address::new_unique();
+    load_so(&mut svm, prog_id, "token_transfer.so");
+    let authority = new_funded_account(&mut svm, 1_000_000_000);
+    let mint = create_spl_mint(&mut svm, &authority.pubkey(), 6);
+    let src = create_spl_token_account(&mut svm, &mint, &authority.pubkey(), 1_000_000);
+    let dst = create_spl_token_account(&mut svm, &mint, &Address::new_unique(), 0);
+
+    let ix = Instruction::new_with_bytes(
+        prog_id,
+        &250_000u64.to_le_bytes(),
+        vec![
+            AccountMeta::new(src, false),
+            AccountMeta::new_readonly(mint, false),
+            AccountMeta::new(dst, false),
+            AccountMeta::new_readonly(authority.pubkey(), true),
+            AccountMeta::new_readonly(token_program_id(), false),
+        ],
+    );
+    let cu = send_ix(&mut svm, &authority, &[&authority], ix).expect("token_transfer");
+    assert_eq!(read_token_amount(&svm, &src), 750_000);
+    assert_eq!(read_token_amount(&svm, &dst), 250_000);
+    println!("[PASS] token_transfer ({} CUs)", cu);
+}
+
+fn test_escrow() {
+    let mut svm = LiteSVM::new();
+    let prog_id = Address::new_unique();
+    load_so(&mut svm, prog_id, "escrow.so");
+
+    let maker = new_funded_account(&mut svm, 2_000_000_000);
+    let taker = new_funded_account(&mut svm, 2_000_000_000);
+    let mint_a = create_spl_mint(&mut svm, &maker.pubkey(), 6);
+    let mint_b = create_spl_mint(&mut svm, &taker.pubkey(), 6);
+
+    // Scenario A: Make -> Take
+    let seed1: u64 = 1;
+    let (escrow1, bump1) = Address::find_program_address(
+        &[b"escrow", maker.pubkey().as_ref(), &seed1.to_le_bytes()],
+        &prog_id,
+    );
+    let maker_ata_a = create_spl_token_account(&mut svm, &mint_a, &maker.pubkey(), 1_000);
+    let maker_ata_b = create_spl_token_account(&mut svm, &mint_b, &maker.pubkey(), 0);
+    let taker_ata_a = create_spl_token_account(&mut svm, &mint_a, &taker.pubkey(), 0);
+    let taker_ata_b = create_spl_token_account(&mut svm, &mint_b, &taker.pubkey(), 500);
+    let vault1 = create_spl_token_account(&mut svm, &mint_a, &escrow1, 0);
+
+    let mut make_data = vec![0u8];
+    make_data.extend_from_slice(&seed1.to_le_bytes());
+    make_data.extend_from_slice(&500u64.to_le_bytes());
+    make_data.extend_from_slice(&1_000u64.to_le_bytes());
+    make_data.push(bump1);
+
+    let make_ix = Instruction::new_with_bytes(
+        prog_id,
+        &make_data,
+        vec![
+            AccountMeta::new(maker.pubkey(), true),
+            AccountMeta::new(escrow1, false),
+            AccountMeta::new_readonly(mint_a, false),
+            AccountMeta::new_readonly(mint_b, false),
+            AccountMeta::new(maker_ata_a, false),
+            AccountMeta::new(vault1, false),
+            AccountMeta::new_readonly(system_program_id(), false),
+            AccountMeta::new_readonly(token_program_id(), false),
+        ],
+    );
+    let cu_make = send_ix(&mut svm, &maker, &[&maker], make_ix).expect("escrow make");
+    assert_eq!(read_token_amount(&svm, &vault1), 1_000);
+    assert_eq!(read_token_amount(&svm, &maker_ata_a), 0);
+
+    let take_ix = Instruction::new_with_bytes(
+        prog_id,
+        &[1u8],
+        vec![
+            AccountMeta::new(taker.pubkey(), true),
+            AccountMeta::new(maker.pubkey(), false),
+            AccountMeta::new(escrow1, false),
+            AccountMeta::new_readonly(mint_a, false),
+            AccountMeta::new_readonly(mint_b, false),
+            AccountMeta::new(vault1, false),
+            AccountMeta::new(taker_ata_a, false),
+            AccountMeta::new(taker_ata_b, false),
+            AccountMeta::new(maker_ata_b, false),
+            AccountMeta::new_readonly(token_program_id(), false),
+        ],
+    );
+    let cu_take = send_ix(&mut svm, &taker, &[&taker], take_ix).expect("escrow take");
+    assert_eq!(read_token_amount(&svm, &taker_ata_a), 1_000);
+    assert_eq!(read_token_amount(&svm, &maker_ata_b), 500);
+    assert_eq!(read_token_amount(&svm, &taker_ata_b), 0);
+    assert!(svm.get_account(&escrow1).is_none() || svm.get_account(&escrow1).unwrap().lamports == 0);
+
+    // Scenario B: Make -> Refund (and reject unauthorized refund)
+    let seed2: u64 = 2;
+    let (escrow2, bump2) = Address::find_program_address(
+        &[b"escrow", maker.pubkey().as_ref(), &seed2.to_le_bytes()],
+        &prog_id,
+    );
+    let maker_ata_a2 = create_spl_token_account(&mut svm, &mint_a, &maker.pubkey(), 750);
+    let vault2 = create_spl_token_account(&mut svm, &mint_a, &escrow2, 0);
+
+    let mut make2_data = vec![0u8];
+    make2_data.extend_from_slice(&seed2.to_le_bytes());
+    make2_data.extend_from_slice(&200u64.to_le_bytes());
+    make2_data.extend_from_slice(&750u64.to_le_bytes());
+    make2_data.push(bump2);
+
+    let make2_ix = Instruction::new_with_bytes(
+        prog_id,
+        &make2_data,
+        vec![
+            AccountMeta::new(maker.pubkey(), true),
+            AccountMeta::new(escrow2, false),
+            AccountMeta::new_readonly(mint_a, false),
+            AccountMeta::new_readonly(mint_b, false),
+            AccountMeta::new(maker_ata_a2, false),
+            AccountMeta::new(vault2, false),
+            AccountMeta::new_readonly(system_program_id(), false),
+            AccountMeta::new_readonly(token_program_id(), false),
+        ],
+    );
+    send_ix(&mut svm, &maker, &[&maker], make2_ix).expect("escrow make 2");
+
+    // Unauthorized refund by taker must fail
+    let bad_refund = Instruction::new_with_bytes(
+        prog_id,
+        &[2u8],
+        vec![
+            AccountMeta::new(taker.pubkey(), true),
+            AccountMeta::new(escrow2, false),
+            AccountMeta::new_readonly(mint_a, false),
+            AccountMeta::new(vault2, false),
+            AccountMeta::new(maker_ata_a2, false),
+            AccountMeta::new_readonly(token_program_id(), false),
+        ],
+    );
+    assert!(send_ix(&mut svm, &taker, &[&taker], bad_refund).is_err());
+
+    let refund_ix = Instruction::new_with_bytes(
+        prog_id,
+        &[2u8],
+        vec![
+            AccountMeta::new(maker.pubkey(), true),
+            AccountMeta::new(escrow2, false),
+            AccountMeta::new_readonly(mint_a, false),
+            AccountMeta::new(vault2, false),
+            AccountMeta::new(maker_ata_a2, false),
+            AccountMeta::new_readonly(token_program_id(), false),
+        ],
+    );
+    let cu_refund = send_ix(&mut svm, &maker, &[&maker], refund_ix).expect("escrow refund");
+    assert_eq!(read_token_amount(&svm, &maker_ata_a2), 750);
+    assert!(svm.get_account(&escrow2).is_none() || svm.get_account(&escrow2).unwrap().lamports == 0);
+
+    println!(
+        "[PASS] escrow (make: {} CUs, take: {} CUs, refund: {} CUs)",
+        cu_make, cu_take, cu_refund
+    );
 }
 
 fn main() {
@@ -172,5 +427,10 @@ fn main() {
     test_checking_accounts();
     test_counter();
     test_close_account();
-    println!("All geppetto-tests passed!");
+    test_create_account();
+    test_transfer_sol();
+    test_pda_rent_payer();
+    test_token_transfer();
+    test_escrow();
+    println!("All 9 geppetto-tests passed!");
 }

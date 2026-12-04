@@ -4,6 +4,11 @@ import Geppetto.Log
 import Geppetto.Slice
 import Geppetto.AccountView
 import Geppetto.Entrypoint
+import Geppetto.Pda
+import Geppetto.Cpi
+import Geppetto.System
+import Geppetto.Token
+import Geppetto.Ata
 
 namespace Geppetto
 

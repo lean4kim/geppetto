@@ -3,6 +3,11 @@ import GeppettoExamples.HelloSolana
 import GeppettoExamples.CheckingAccounts
 import GeppettoExamples.Counter
 import GeppettoExamples.CloseAccount
+import GeppettoExamples.CreateAccount
+import GeppettoExamples.TransferSol
+import GeppettoExamples.PdaRentPayer
+import GeppettoExamples.TokenTransfer
+import GeppettoExamples.Escrow
 
 namespace GeppettoExamples
 end GeppettoExamples
