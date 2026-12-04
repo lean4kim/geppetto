@@ -12,7 +12,7 @@ open LeanSVM
 open Geppetto
 open Geppetto.Anchor.Idl
 
-account_struct Counter (@disc 0x434f554e54455231) where
+account_struct Counter (@disc (anchor_acc_disc! "Counter")) where
   count     : u64
   authority : pubkey
 
@@ -21,9 +21,9 @@ abbrev COUNTER_SIZE : UInt64 := Counter.SIZE
 abbrev OFF_COUNT    : UInt64 := Counter.off_count
 abbrev OFF_AUTH     : UInt64 := Counter.off_authority
 
-abbrev IX_INIT : UInt64 := 0x0100000000000001
-abbrev IX_INC  : UInt64 := 0x0100000000000002
-abbrev IX_DEC  : UInt64 := 0x0100000000000003
+abbrev IX_INIT : UInt64 := anchor_ix_disc! "initialize"
+abbrev IX_INC  : UInt64 := anchor_ix_disc! "increment"
+abbrev IX_DEC  : UInt64 := anchor_ix_disc! "decrement"
 
 anchor_accounts InitCounter (progId) where
   counter   : [@mut, @owner, @size Counter.SIZE]

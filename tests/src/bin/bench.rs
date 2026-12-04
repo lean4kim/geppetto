@@ -473,8 +473,8 @@ fn main() {
         let counter = Keypair::new();
         set_program_account(&mut svm, counter.pubkey(), prog_id, vec![0u8; 48], 1_000_000);
 
-        let ix_init: u64 = 0x0100000000000001;
-        let ix_inc: u64 = 0x0100000000000002;
+        let ix_init: u64 = 0xed9b980d1f6dafaf;
+        let ix_inc: u64 = 0x213bae680968120b;
         let mut init_d = ix_init.to_le_bytes().to_vec();
         init_d.extend_from_slice(&10u64.to_le_bytes());
         let cu_init = send_ix(
