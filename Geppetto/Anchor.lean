@@ -1,13 +1,14 @@
 /-
   Geppetto.Anchor
   Optional Anchor-flavor layer built directly on top of Geppetto's Pinocchio core.
-  Provides 8-byte Anchor discriminators, declarative account constraint helpers,
-  and zero-heap instruction dispatch — keeping 0 heap allocations and Pinocchio-grade CUs.
+  Provides 8-byte Anchor discriminators, declarative account constraint macros,
+  JSON IDL export (`Geppetto.Anchor.Idl`), and zero-heap instruction dispatch.
 -/
 import LeanSVM
 import Geppetto.Error
 import Geppetto.AccountView
 import Geppetto.Entrypoint
+import Geppetto.Anchor.Idl
 
 namespace Geppetto.Anchor
 
@@ -50,5 +51,27 @@ open LeanSVM
 /-- Split an Anchor 8-byte instruction discriminator and payload. -/
 @[inline] def splitIx (ixPtr ixLen : UInt64) : SolanaM (UInt64 × Ptr × UInt64) :=
   Geppetto.Entrypoint.splitTag8 ixPtr ixLen
+
+/-! ### Declarative Anchor-Style Lean 4 Macros (Desugaring to Geppetto Core) -/
+
+/-- `anchor_mut acc` desugars to `Geppetto.AccountView.requireWritable acc`. -/
+macro "anchor_mut " acc:term : doElem =>
+  `(doElem| Geppetto.AccountView.requireWritable $acc)
+
+/-- `anchor_signer acc` desugars to `Geppetto.AccountView.requireSigner acc`. -/
+macro "anchor_signer " acc:term : doElem =>
+  `(doElem| Geppetto.AccountView.requireSigner $acc)
+
+/-- `anchor_account acc progId space disc` desugars to `Geppetto.Anchor.requireAccount`. -/
+macro "anchor_account " acc:term "," progId:term "," space:term "," disc:term : doElem =>
+  `(doElem| Geppetto.Anchor.requireAccount $acc $progId $space $disc)
+
+/-- `anchor_init acc progId space` desugars to `Geppetto.Anchor.requireUninitializedAccount`. -/
+macro "anchor_init " acc:term "," progId:term "," space:term : doElem =>
+  `(doElem| Geppetto.Anchor.requireUninitializedAccount $acc $progId $space)
+
+/-- `anchor_has_one acc fieldOff target` desugars to `Geppetto.Anchor.requireHasOne`. -/
+macro "anchor_has_one " acc:term "," off:term "," target:term : doElem =>
+  `(doElem| Geppetto.Anchor.requireHasOne $acc $off $target)
 
 end Geppetto.Anchor

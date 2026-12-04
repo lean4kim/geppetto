@@ -1,4 +1,4 @@
-.PHONY: check build test proofs bench clean
+.PHONY: check build test proofs bench idl clean
 
 ELAN_BIN := $(HOME)/.elan/bin
 LAKE := $(ELAN_BIN)/lake
@@ -68,6 +68,9 @@ proofs: check
 
 bench: build
 	cargo run --release --manifest-path tests/Cargo.toml --bin bench
+
+idl: check
+	$(LAKE) env lean --run scripts/ExportIdl.lean
 
 clean:
 	rm -rf build/
