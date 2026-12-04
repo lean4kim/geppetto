@@ -10,6 +10,8 @@ import GeppettoExamples.TokenTransfer
 import GeppettoExamples.Escrow
 import GeppettoExamples.Proofs
 import GeppettoExamples.AnchorCounter
+import GeppettoExamples.TokenVault
+import GeppettoExamples.MintAndBurn
 
 namespace GeppettoExamples
 end GeppettoExamples

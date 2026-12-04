@@ -22,6 +22,10 @@ Measured directly on compiled sBPF v3 `.so` binaries in `LiteSVM` (`0` heap allo
 | `Escrow` | `refund (Token + 2x Close)` | 11960 | 3747 |
 | `AnchorCounter` | `initialize (8B disc)` | 2584 | 93 |
 | `AnchorCounter` | `increment (8B disc)` | 2584 | 104 |
+| `TokenVault` | `init_lock (PDA create)` | 7152 | 3945 |
+| `TokenVault` | `withdraw (Clock + PDA Token)` | 7152 | 1942 |
+| `MintAndBurn` | `mint_to` | 3144 | 1323 |
+| `MintAndBurn` | `burn` | 3144 | 1318 |
 
 ## 2. Geppetto vs. Published Rust Pinocchio & Native/Anchor Baselines
 

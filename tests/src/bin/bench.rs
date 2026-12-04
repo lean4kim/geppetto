@@ -404,6 +404,107 @@ fn main() {
         rows.push(BenchRow { example: "AnchorCounter", instruction: "increment (8B disc)", so_bytes: sz, cus: cu_inc });
     }
 
+    // 11. TokenVault (Clock timelock + PDA Token CPI)
+    {
+        let mut svm = LiteSVM::new();
+        let prog_id = Address::new_unique();
+        let sz = load_so(&mut svm, prog_id, "token_vault.so");
+        let owner = new_funded_account(&mut svm, 2_000_000_000);
+        let mint = create_spl_mint(&mut svm, &owner.pubkey(), 6);
+        let (vault_state, bump) = Address::find_program_address(&[b"vault", owner.pubkey().as_ref()], &prog_id);
+        let vault_ata = create_spl_token_account(&mut svm, &mint, &vault_state, 500_000);
+        let dest_ata = create_spl_token_account(&mut svm, &mint, &owner.pubkey(), 0);
+        let mut init_d = vec![0u8];
+        init_d.extend_from_slice(&1000u64.to_le_bytes());
+        init_d.push(bump);
+        let cu_init = send_ix(
+            &mut svm,
+            &owner,
+            &[&owner],
+            Instruction::new_with_bytes(
+                prog_id,
+                &init_d,
+                vec![
+                    AccountMeta::new(owner.pubkey(), true),
+                    AccountMeta::new(vault_state, false),
+                    AccountMeta::new_readonly(system_program_id(), false),
+                ],
+            ),
+        ).unwrap();
+        rows.push(BenchRow { example: "TokenVault", instruction: "init_lock (PDA create)", so_bytes: sz, cus: cu_init });
+
+        let mut clock = svm.get_sysvar::<solana_clock::Clock>();
+        clock.unix_timestamp = 1500;
+        svm.set_sysvar(&clock);
+        let mut w_d = vec![1u8];
+        w_d.extend_from_slice(&200_000u64.to_le_bytes());
+        let cu_w = send_ix(
+            &mut svm,
+            &owner,
+            &[&owner],
+            Instruction::new_with_bytes(
+                prog_id,
+                &w_d,
+                vec![
+                    AccountMeta::new_readonly(owner.pubkey(), true),
+                    AccountMeta::new_readonly(vault_state, false),
+                    AccountMeta::new(vault_ata, false),
+                    AccountMeta::new(dest_ata, false),
+                    AccountMeta::new_readonly(mint, false),
+                    AccountMeta::new_readonly(token_program_id(), false),
+                ],
+            ),
+        ).unwrap();
+        rows.push(BenchRow { example: "TokenVault", instruction: "withdraw (Clock + PDA Token)", so_bytes: sz, cus: cu_w });
+    }
+
+    // 12. MintAndBurn
+    {
+        let mut svm = LiteSVM::new();
+        let prog_id = Address::new_unique();
+        let sz = load_so(&mut svm, prog_id, "mint_and_burn.so");
+        let auth = new_funded_account(&mut svm, 1_000_000_000);
+        let mint = create_spl_mint(&mut svm, &auth.pubkey(), 6);
+        let holder = create_spl_token_account(&mut svm, &mint, &auth.pubkey(), 0);
+        let mut mint_d = vec![0u8];
+        mint_d.extend_from_slice(&1_000_000u64.to_le_bytes());
+        let cu_mint = send_ix(
+            &mut svm,
+            &auth,
+            &[&auth],
+            Instruction::new_with_bytes(
+                prog_id,
+                &mint_d,
+                vec![
+                    AccountMeta::new(mint, false),
+                    AccountMeta::new(holder, false),
+                    AccountMeta::new_readonly(auth.pubkey(), true),
+                    AccountMeta::new_readonly(token_program_id(), false),
+                ],
+            ),
+        ).unwrap();
+        rows.push(BenchRow { example: "MintAndBurn", instruction: "mint_to", so_bytes: sz, cus: cu_mint });
+
+        let mut burn_d = vec![1u8];
+        burn_d.extend_from_slice(&400_000u64.to_le_bytes());
+        let cu_burn = send_ix(
+            &mut svm,
+            &auth,
+            &[&auth],
+            Instruction::new_with_bytes(
+                prog_id,
+                &burn_d,
+                vec![
+                    AccountMeta::new(holder, false),
+                    AccountMeta::new(mint, false),
+                    AccountMeta::new_readonly(auth.pubkey(), true),
+                    AccountMeta::new_readonly(token_program_id(), false),
+                ],
+            ),
+        ).unwrap();
+        rows.push(BenchRow { example: "MintAndBurn", instruction: "burn", so_bytes: sz, cus: cu_burn });
+    }
+
     let mut md = String::new();
     md.push_str("# Geppetto Benchmarks (LiteSVM, sBPF v3)\n\n");
     md.push_str("Measured directly on compiled sBPF v3 `.so` binaries in `LiteSVM` (`0` heap allocations across every program).\n\n");

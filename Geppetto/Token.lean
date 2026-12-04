@@ -119,4 +119,63 @@ abbrev MINT_LEN          : UInt64 := 82
     SolanaM Unit :=
   LeanSVM.CPI.tokenInitializeAccount3 tokProg account mint ownerKeyPtr
 
+/-- `TokenInstruction::MintTo` (opcode 7) signed by `mintAuthority` (or PDA if `signersPtr != 0`). -/
+@[noinline] def mintToExec (tokProg mint dest mintAuthority : AccountView)
+    (amount : UInt64) (signersPtr signersLen : UInt64) : SolanaM Unit := do
+  let buf ← stackAlloc 272
+  let metas := buf + 40
+  let infos := buf + 88
+  let data  := buf + 256
+  storeU8  data 0 7
+  storeU64 data 1 amount
+  writeMeta metas        mint          1 0
+  writeMeta (metas + 16) dest          1 0
+  writeMeta (metas + 32) mintAuthority 0 1
+  writeAccountInfo infos         mint
+  writeAccountInfo (infos + 56)  dest
+  writeAccountInfo (infos + 112) mintAuthority
+  writeInstruction buf (LeanSVM.AccountView.keyPtr tokProg) metas 3 data 9
+  Geppetto.Cpi.invokeSigned buf infos 3 signersPtr signersLen
+
+@[inline] def mintTo (tokProg mint dest mintAuthority : AccountView) (amount : UInt64) :
+    SolanaM Unit :=
+  mintToExec tokProg mint dest mintAuthority amount 0 0
+
+/-- `TokenInstruction::Burn` (opcode 8) signed by `authority`. -/
+@[inline] def burn (tokProg account mint authority : AccountView) (amount : UInt64) :
+    SolanaM Unit :=
+  LeanSVM.CPI.tokenBurn tokProg account mint authority amount
+
+/-- `TokenInstruction::Approve` (opcode 4) signed by `owner`. -/
+@[noinline] def approve (tokProg source delegate owner : AccountView) (amount : UInt64) :
+    SolanaM Unit := do
+  let buf ← stackAlloc 272
+  let metas := buf + 40
+  let infos := buf + 88
+  let data  := buf + 256
+  storeU8  data 0 4
+  storeU64 data 1 amount
+  writeMeta metas        source   1 0
+  writeMeta (metas + 16) delegate 0 0
+  writeMeta (metas + 32) owner    0 1
+  writeAccountInfo infos         source
+  writeAccountInfo (infos + 56)  delegate
+  writeAccountInfo (infos + 112) owner
+  writeInstruction buf (LeanSVM.AccountView.keyPtr tokProg) metas 3 data 9
+  Geppetto.Cpi.invoke buf infos 3
+
+/-- `TokenInstruction::Revoke` (opcode 5) signed by `owner`. -/
+@[noinline] def revoke (tokProg source owner : AccountView) : SolanaM Unit := do
+  let buf ← stackAlloc 200
+  let metas := buf + 40
+  let infos := buf + 72
+  let data  := buf + 184
+  storeU8 data 0 5
+  writeMeta metas        source 1 0
+  writeMeta (metas + 16) owner  0 1
+  writeAccountInfo infos        source
+  writeAccountInfo (infos + 56) owner
+  writeInstruction buf (LeanSVM.AccountView.keyPtr tokProg) metas 2 data 1
+  Geppetto.Cpi.invoke buf infos 2
+
 end Geppetto.Token

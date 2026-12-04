@@ -470,6 +470,129 @@ fn test_anchor_counter() {
     println!("[PASS] anchor_counter (init: {} CUs, inc: {} CUs)", cu_init, cu_inc);
 }
 
+fn test_token_vault() {
+    let mut svm = LiteSVM::new();
+    let prog_id = Address::new_unique();
+    load_so(&mut svm, prog_id, "token_vault.so");
+
+    let owner = new_funded_account(&mut svm, 2_000_000_000);
+    let mint = create_spl_mint(&mut svm, &owner.pubkey(), 6);
+    let (vault_state, bump) = Address::find_program_address(&[b"vault", owner.pubkey().as_ref()], &prog_id);
+    let vault_ata = create_spl_token_account(&mut svm, &mint, &vault_state, 500_000);
+    let dest_ata = create_spl_token_account(&mut svm, &mint, &owner.pubkey(), 0);
+
+    // Lock until unix_timestamp = 1000
+    let mut init_d = vec![0u8];
+    init_d.extend_from_slice(&1000u64.to_le_bytes());
+    init_d.push(bump);
+    let cu_init = send_ix(
+        &mut svm,
+        &owner,
+        &[&owner],
+        Instruction::new_with_bytes(
+            prog_id,
+            &init_d,
+            vec![
+                AccountMeta::new(owner.pubkey(), true),
+                AccountMeta::new(vault_state, false),
+                AccountMeta::new_readonly(system_program_id(), false),
+            ],
+        ),
+    )
+    .expect("token_vault init_lock");
+
+    // Withdraw before unlock_ts must fail
+    let mut w_d = vec![1u8];
+    w_d.extend_from_slice(&200_000u64.to_le_bytes());
+    let bad_w = Instruction::new_with_bytes(
+        prog_id,
+        &w_d,
+        vec![
+            AccountMeta::new_readonly(owner.pubkey(), true),
+            AccountMeta::new_readonly(vault_state, false),
+            AccountMeta::new(vault_ata, false),
+            AccountMeta::new(dest_ata, false),
+            AccountMeta::new_readonly(mint, false),
+            AccountMeta::new_readonly(token_program_id(), false),
+        ],
+    );
+    assert!(send_ix(&mut svm, &owner, &[&owner], bad_w).is_err());
+
+    // Advance Clock sysvar past unlock_ts
+    let mut clock = svm.get_sysvar::<solana_clock::Clock>();
+    clock.unix_timestamp = 1500;
+    svm.set_sysvar(&clock);
+    svm.expire_blockhash();
+
+    let ok_w = Instruction::new_with_bytes(
+        prog_id,
+        &w_d,
+        vec![
+            AccountMeta::new_readonly(owner.pubkey(), true),
+            AccountMeta::new_readonly(vault_state, false),
+            AccountMeta::new(vault_ata, false),
+            AccountMeta::new(dest_ata, false),
+            AccountMeta::new_readonly(mint, false),
+            AccountMeta::new_readonly(token_program_id(), false),
+        ],
+    );
+    let cu_w = send_ix(&mut svm, &owner, &[&owner], ok_w).expect("token_vault withdraw");
+    assert_eq!(read_token_amount(&svm, &vault_ata), 300_000);
+    assert_eq!(read_token_amount(&svm, &dest_ata), 200_000);
+    println!("[PASS] token_vault (init_lock: {} CUs, withdraw: {} CUs)", cu_init, cu_w);
+}
+
+fn test_mint_and_burn() {
+    let mut svm = LiteSVM::new();
+    let prog_id = Address::new_unique();
+    load_so(&mut svm, prog_id, "mint_and_burn.so");
+
+    let auth = new_funded_account(&mut svm, 1_000_000_000);
+    let mint = create_spl_mint(&mut svm, &auth.pubkey(), 6);
+    let holder = create_spl_token_account(&mut svm, &mint, &auth.pubkey(), 0);
+
+    let mut mint_d = vec![0u8];
+    mint_d.extend_from_slice(&1_000_000u64.to_le_bytes());
+    let cu_mint = send_ix(
+        &mut svm,
+        &auth,
+        &[&auth],
+        Instruction::new_with_bytes(
+            prog_id,
+            &mint_d,
+            vec![
+                AccountMeta::new(mint, false),
+                AccountMeta::new(holder, false),
+                AccountMeta::new_readonly(auth.pubkey(), true),
+                AccountMeta::new_readonly(token_program_id(), false),
+            ],
+        ),
+    )
+    .expect("mint_to");
+    assert_eq!(read_token_amount(&svm, &holder), 1_000_000);
+
+    let mut burn_d = vec![1u8];
+    burn_d.extend_from_slice(&400_000u64.to_le_bytes());
+    let cu_burn = send_ix(
+        &mut svm,
+        &auth,
+        &[&auth],
+        Instruction::new_with_bytes(
+            prog_id,
+            &burn_d,
+            vec![
+                AccountMeta::new(holder, false),
+                AccountMeta::new(mint, false),
+                AccountMeta::new_readonly(auth.pubkey(), true),
+                AccountMeta::new_readonly(token_program_id(), false),
+            ],
+        ),
+    )
+    .expect("burn");
+    assert_eq!(read_token_amount(&svm, &holder), 600_000);
+    println!("[PASS] mint_and_burn (mint: {} CUs, burn: {} CUs)", cu_mint, cu_burn);
+}
+
 fn main() {
     test_hello_solana();
     test_checking_accounts();
@@ -481,5 +604,7 @@ fn main() {
     test_token_transfer();
     test_escrow();
     test_anchor_counter();
-    println!("All 10 geppetto-tests passed!");
+    test_token_vault();
+    test_mint_and_burn();
+    println!("All 12 geppetto-tests passed!");
 }
