@@ -26,3 +26,6 @@ import GeppettoExamples.Proofs
 #print axioms GeppettoExamples.AnchorCounter.UpdateCounter.validate_sound
 #print axioms GeppettoExamples.Proofs.tokenVault_withdraw_requires_unlocked_and_owner
 #print axioms GeppettoExamples.Proofs.escrow_make_requires_nonzero_and_empty
+#print axioms Geppetto.Math.checkedMul64_spec
+#print axioms Geppetto.Math.amm_fee_le_input
+#print axioms Geppetto.Math.amm_swap_preserves_k

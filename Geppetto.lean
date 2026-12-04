@@ -13,6 +13,7 @@ import Geppetto.Ata
 import Geppetto.Verify
 import Geppetto.Anchor
 import Geppetto.Layout
+import Geppetto.Math
 
 namespace Geppetto
 

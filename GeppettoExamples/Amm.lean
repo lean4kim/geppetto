@@ -53,79 +53,6 @@ abbrev OFF_BUMP    : UInt64 := Pool.off_bump
   storeU64 signersArr 8 4
   return signersArr
 
-private theorem ui64_sub_one_lt {x : UInt64} (h : ¬(x == 0) = true) : (x - 1).toNat < x.toNat := by
-  have hx0 : x ≠ 0 := fun h0 => by subst h0; simp at h
-  have hpos : x.toNat ≠ 0 := fun h0 => by
-    apply hx0
-    cases x with | ofBitVec bv =>
-      congr 1; exact BitVec.eq_of_toNat_eq (by simpa using h0)
-  have hle : (1 : UInt64) ≤ x := UInt64.le_iff_toBitVec_le.mpr (BitVec.le_def.mpr (by change 1 ≤ x.toNat; omega))
-  rw [UInt64.toNat_sub_of_le x 1 hle]
-  change x.toNat - 1 < x.toNat
-  omega
-
-/-- 128-bit by 64-bit long division step for `0 < hi < d`. -/
-def div128Loop (step : UInt64) (hi lo d q : UInt64) : UInt64 :=
-  if step == 0 then q
-  else
-    let topBit := hi >>> 63
-    let hi' := (hi <<< 1) ||| (lo >>> 63)
-    let lo' := lo <<< 1
-    let q'  := q <<< 1
-    if topBit != 0 || hi' >= d then
-      div128Loop (step - 1) (hi' - d) lo' d (q' ||| 1)
-    else
-      div128Loop (step - 1) hi' lo' d q'
-termination_by step.toNat
-decreasing_by all_goals exact ui64_sub_one_lt (fun h0 => by simp_all)
-
-/-- Exact `(a * b) / d` using 128-bit intermediate `(hi, lo)` without overflow. -/
-@[noinline] def mulDiv64 (a b d : UInt64) : SolanaM UInt64 := do
-  Geppetto.require (d > 0) ProgramError.arithmeticOverflow
-  let aLo := a &&& 0xffffffff
-  let aHi := a >>> 32
-  let bLo := b &&& 0xffffffff
-  let bHi := b >>> 32
-  let p0  := aLo * bLo
-  let p1  := aLo * bHi
-  let p2  := aHi * bLo
-  let p3  := aHi * bHi
-  let mask32 : UInt64 := 0xffffffff
-  let mid := (p0 >>> 32) + (p1 &&& mask32) + (p2 &&& mask32)
-  let lo  := (p0 &&& mask32) ||| (mid <<< 32)
-  let hi  := p3 + (p1 >>> 32) + (p2 >>> 32) + (mid >>> 32)
-  if hi == 0 then
-    return lo / d
-  else do
-    Geppetto.require (hi < d) ProgramError.arithmeticOverflow
-    return div128Loop 64 hi lo d 0
-
-/-- Integer square root `floor(sqrt(x))` via Newton's method for `x : UInt64`. -/
-def isqrtLoop (n x prev : UInt64) (fuel : UInt64) : UInt64 :=
-  if fuel == 0 || x >= prev then prev
-  else
-    let next := (x + n / x) >>> 1
-    isqrtLoop n next x (fuel - 1)
-termination_by fuel.toNat
-decreasing_by all_goals exact ui64_sub_one_lt (fun h0 => by simp_all)
-
-@[noinline] def isqrt64 (n : UInt64) : UInt64 :=
-  if n == 0 then 0
-  else if n < 4 then 1
-  else
-    let init := (n >>> 1) + 1
-    let x1   := (init + n / init) >>> 1
-    isqrtLoop n x1 init 64
-
-/-- Checked 64-bit multiplication `a * b`. -/
-@[inline] def checkedMul64 (a b : UInt64) : SolanaM UInt64 := do
-  if (a ||| b) >>> 32 == 0 then return a * b
-  else if a == 0 || b == 0 then return 0
-  else do
-    let res := a * b
-    Geppetto.require (res / a == b) ProgramError.arithmeticOverflow
-    return res
-
 /-- Verify pool state header and that `mintA`, `mintB`, `lpMint` match stored keys. -/
 @[noinline] def verifyPoolAccounts
     (pool mintA mintB lpMint : AccountView) (progId : Ptr) : SolanaM Unit := do
@@ -220,12 +147,12 @@ decreasing_by all_goals exact ui64_sub_one_lt (fun h0 => by simp_all)
   let resB ← Geppetto.Token.accountAmount vaultB
   let lpSupply ← Geppetto.Token.mintSupply lpMint
   let lpToMint : UInt64 ← if lpSupply == 0 then do
-    let prod ← checkedMul64 amountA amountB
-    pure (isqrt64 prod)
+    let prod ← Geppetto.Math.checkedMul64 amountA amountB
+    pure (Geppetto.Math.isqrt64 prod)
   else do
     Geppetto.require (resA > 0 && resB > 0) ProgramError.invalidAccountData
-    let lpA ← mulDiv64 amountA lpSupply resA
-    let lpB ← mulDiv64 amountB lpSupply resB
+    let lpA ← Geppetto.Math.mulDiv64 amountA lpSupply resA
+    let lpB ← Geppetto.Math.mulDiv64 amountB lpSupply resB
     pure (if lpA <= lpB then lpA else lpB)
   Geppetto.require (lpToMint >= minLp && lpToMint > 0) (ProgramError.custom 6002)
   let decA ← Geppetto.Token.mintDecimals mintA
@@ -289,7 +216,7 @@ decreasing_by all_goals exact ui64_sub_one_lt (fun h0 => by simp_all)
   let resB ← Geppetto.Token.accountAmount vaultB
   Geppetto.require (resA > 0 && resB > 0) ProgramError.invalidAccountData
   let feeBps ← LeanSVM.AccountView.readDataU64 pool OFF_FEE_BPS
-  let amountInNet ← mulDiv64 amountIn (10000 - feeBps) 10000
+  let amountInNet ← Geppetto.Math.mulDiv64 amountIn (10000 - feeBps) 10000
   let bump ← LeanSVM.AccountView.readDataU8 pool OFF_BUMP
   let sbuf ← stackAlloc 96
   let signersArr ← writePoolSigner sbuf (LeanSVM.AccountView.keyPtr mintA) (LeanSVM.AccountView.keyPtr mintB) bump
@@ -298,14 +225,14 @@ decreasing_by all_goals exact ui64_sub_one_lt (fun h0 => by simp_all)
   if aToB != 0 then do
     let denom := resA + amountInNet
     Geppetto.require (denom >= resA) ProgramError.arithmeticOverflow
-    let amountOut ← mulDiv64 amountInNet resB denom
+    let amountOut ← Geppetto.Math.mulDiv64 amountInNet resB denom
     Geppetto.require (amountOut >= minOut && amountOut > 0 && amountOut < resB) (ProgramError.custom 6003)
     Geppetto.Token.transferChecked tokProg userAtaA mintA vaultA user amountIn decA
     Geppetto.Token.transferCheckedSigned tokProg vaultB mintB userAtaB pool amountOut decB signersArr 1
   else do
     let denom := resB + amountInNet
     Geppetto.require (denom >= resB) ProgramError.arithmeticOverflow
-    let amountOut ← mulDiv64 amountInNet resA denom
+    let amountOut ← Geppetto.Math.mulDiv64 amountInNet resA denom
     Geppetto.require (amountOut >= minOut && amountOut > 0 && amountOut < resA) (ProgramError.custom 6003)
     Geppetto.Token.transferChecked tokProg userAtaB mintB vaultB user amountIn decB
     Geppetto.Token.transferCheckedSigned tokProg vaultA mintA userAtaA pool amountOut decA signersArr 1
@@ -355,8 +282,8 @@ decreasing_by all_goals exact ui64_sub_one_lt (fun h0 => by simp_all)
   let resB ← Geppetto.Token.accountAmount vaultB
   let lpSupply ← Geppetto.Token.mintSupply lpMint
   Geppetto.require (lpSupply > 0 && lpAmount <= lpSupply) ProgramError.invalidInstructionData
-  let amountA ← mulDiv64 lpAmount resA lpSupply
-  let amountB ← mulDiv64 lpAmount resB lpSupply
+  let amountA ← Geppetto.Math.mulDiv64 lpAmount resA lpSupply
+  let amountB ← Geppetto.Math.mulDiv64 lpAmount resB lpSupply
   Geppetto.require (amountA >= minA && amountB >= minB) (ProgramError.custom 6004)
   Geppetto.Token.burn tokProg userLpAta lpMint user lpAmount
   let bump ← LeanSVM.AccountView.readDataU8 pool OFF_BUMP
