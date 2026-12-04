@@ -666,7 +666,7 @@ fn test_amm() {
             &dep_d,
             vec![
                 AccountMeta::new(payer.pubkey(), true),
-                AccountMeta::new_readonly(pool, false),
+                AccountMeta::new(pool, false),
                 AccountMeta::new_readonly(mint_a, false),
                 AccountMeta::new_readonly(mint_b, false),
                 AccountMeta::new(lp_mint, false),
@@ -699,7 +699,7 @@ fn test_amm() {
             &dup_swap_d,
             vec![
                 AccountMeta::new(payer.pubkey(), true),
-                AccountMeta::new_readonly(pool, false),
+                AccountMeta::new(pool, false),
                 AccountMeta::new_readonly(mint_a, false),
                 AccountMeta::new_readonly(mint_b, false),
                 AccountMeta::new(vault_a, false),
@@ -726,7 +726,7 @@ fn test_amm() {
             &swap_d,
             vec![
                 AccountMeta::new(payer.pubkey(), true),
-                AccountMeta::new_readonly(pool, false),
+                AccountMeta::new(pool, false),
                 AccountMeta::new_readonly(mint_a, false),
                 AccountMeta::new_readonly(mint_b, false),
                 AccountMeta::new(vault_a, false),
@@ -755,7 +755,7 @@ fn test_amm() {
             &wd_d,
             vec![
                 AccountMeta::new(payer.pubkey(), true),
-                AccountMeta::new_readonly(pool, false),
+                AccountMeta::new(pool, false),
                 AccountMeta::new_readonly(mint_a, false),
                 AccountMeta::new_readonly(mint_b, false),
                 AccountMeta::new(lp_mint, false),
@@ -934,7 +934,7 @@ fn test_security_regressions() {
                 &dep_d,
                 vec![
                     AccountMeta::new(payer.pubkey(), true),
-                    AccountMeta::new_readonly(pool, false),
+                    AccountMeta::new(pool, false),
                     AccountMeta::new_readonly(mint_a, false),
                     AccountMeta::new_readonly(mint_b, false),
                     AccountMeta::new(lp_mint, false),
@@ -1091,8 +1091,8 @@ fn test_security_regressions() {
         let (pool, bump) =
             Address::find_program_address(&[b"pool", mint_a.as_ref(), mint_b.as_ref()], &prog_id);
         let lp_mint = create_spl_mint(&mut svm, &pool, 6);
-        // Dust-donated vault_a (1 token) before first LP deposit
-        let vault_a = create_spl_token_account(&mut svm, &mint_a, &pool, 1);
+        // Large preexisting donation (100e9 > dep_amt) must NOT block bootstrap
+        let vault_a = create_spl_token_account(&mut svm, &mint_a, &pool, 100_000_000_000);
         let vault_b = create_spl_token_account(&mut svm, &mint_b, &pool, 0);
 
         let mut init_d = vec![0u8];
@@ -1136,6 +1136,36 @@ fn test_security_regressions() {
                 &dep_d,
                 vec![
                     AccountMeta::new(payer.pubkey(), true),
+                    AccountMeta::new(pool, false),
+                    AccountMeta::new_readonly(mint_a, false),
+                    AccountMeta::new_readonly(mint_b, false),
+                    AccountMeta::new(lp_mint, false),
+                    AccountMeta::new(vault_a, false),
+                    AccountMeta::new(vault_b, false),
+                    AccountMeta::new(user_ata_a, false),
+                    AccountMeta::new(user_ata_b, false),
+                    AccountMeta::new(user_lp_ata, false),
+                    AccountMeta::new_readonly(token_program_id(), false),
+                ],
+            ),
+        )
+        .expect("amm isqrt128 bootstrap with large donation");
+        assert_eq!(read_token_amount(&svm, &user_lp_ata), dep_amt);
+
+        // Withdraw all LP tokens -> lpSupply == 0, but bootstrapped == 1 must block re-bootstrap
+        let mut wd_d = vec![3u8];
+        wd_d.extend_from_slice(&dep_amt.to_le_bytes());
+        wd_d.extend_from_slice(&0u64.to_le_bytes());
+        wd_d.extend_from_slice(&0u64.to_le_bytes());
+        send_ix(
+            &mut svm,
+            &payer,
+            &[&payer],
+            Instruction::new_with_bytes(
+                prog_id,
+                &wd_d,
+                vec![
+                    AccountMeta::new(payer.pubkey(), true),
                     AccountMeta::new_readonly(pool, false),
                     AccountMeta::new_readonly(mint_a, false),
                     AccountMeta::new_readonly(mint_b, false),
@@ -1149,8 +1179,32 @@ fn test_security_regressions() {
                 ],
             ),
         )
-        .expect("amm isqrt128 bootstrap with dust");
-        assert_eq!(read_token_amount(&svm, &user_lp_ata), dep_amt);
+        .expect("full withdraw");
+
+        // Re-bootstrap attempt after full burn/withdraw must fail (bootstrapped == 1)
+        assert!(send_ix(
+            &mut svm,
+            &payer,
+            &[&payer],
+            Instruction::new_with_bytes(
+                prog_id,
+                &dep_d,
+                vec![
+                    AccountMeta::new(payer.pubkey(), true),
+                    AccountMeta::new(pool, false),
+                    AccountMeta::new_readonly(mint_a, false),
+                    AccountMeta::new_readonly(mint_b, false),
+                    AccountMeta::new(lp_mint, false),
+                    AccountMeta::new(vault_a, false),
+                    AccountMeta::new(vault_b, false),
+                    AccountMeta::new(user_ata_a, false),
+                    AccountMeta::new(user_ata_b, false),
+                    AccountMeta::new(user_lp_ata, false),
+                    AccountMeta::new_readonly(token_program_id(), false),
+                ],
+            ),
+        )
+        .is_err());
     }
 
     println!("[PASS] security_regressions (H4 re-init, H1 LP mint, C1 fake vault, C2 fake dest, H3 quote, M5 isqrt128)");

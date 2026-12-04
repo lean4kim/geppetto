@@ -14,24 +14,26 @@ open LeanSVM
 open Geppetto
 
 account_struct Pool (@disc 0x4c4f4f504d4d4102) where
-  mint_a  : pubkey
-  mint_b  : pubkey
-  lp_mint : pubkey
-  vault_a : pubkey
-  vault_b : pubkey
-  fee_bps : u64
-  bump    : u8
+  mint_a       : pubkey
+  mint_b       : pubkey
+  lp_mint      : pubkey
+  vault_a      : pubkey
+  vault_b      : pubkey
+  fee_bps      : u64
+  bump         : u8
+  bootstrapped : u8
 
-abbrev POOL_DISC   : UInt64 := Pool.DISC
-abbrev POOL_SIZE   : UInt64 := Pool.SIZE
-abbrev OFF_DISC    : UInt64 := Pool.off_disc
-abbrev OFF_MINT_A  : UInt64 := Pool.off_mint_a
-abbrev OFF_MINT_B  : UInt64 := Pool.off_mint_b
-abbrev OFF_LP_MINT : UInt64 := Pool.off_lp_mint
-abbrev OFF_VAULT_A : UInt64 := Pool.off_vault_a
-abbrev OFF_VAULT_B : UInt64 := Pool.off_vault_b
-abbrev OFF_FEE_BPS : UInt64 := Pool.off_fee_bps
-abbrev OFF_BUMP    : UInt64 := Pool.off_bump
+abbrev POOL_DISC        : UInt64 := Pool.DISC
+abbrev POOL_SIZE        : UInt64 := Pool.SIZE
+abbrev OFF_DISC         : UInt64 := Pool.off_disc
+abbrev OFF_MINT_A       : UInt64 := Pool.off_mint_a
+abbrev OFF_MINT_B       : UInt64 := Pool.off_mint_b
+abbrev OFF_LP_MINT      : UInt64 := Pool.off_lp_mint
+abbrev OFF_VAULT_A      : UInt64 := Pool.off_vault_a
+abbrev OFF_VAULT_B      : UInt64 := Pool.off_vault_b
+abbrev OFF_FEE_BPS      : UInt64 := Pool.off_fee_bps
+abbrev OFF_BUMP         : UInt64 := Pool.off_bump
+abbrev OFF_BOOTSTRAPPED : UInt64 := Pool.off_bootstrapped
 
 /-- Write `"pool"` (4 bytes) at `ptr`. -/
 @[inline] def writePoolTag (ptr : Ptr) : SolanaM Unit :=
@@ -109,6 +111,7 @@ abbrev OFF_BUMP    : UInt64 := Pool.off_bump
   pubkeyCopy (LeanSVM.AccountView.dataPtr pool + OFF_VAULT_B) (LeanSVM.AccountView.keyPtr vaultB)
   LeanSVM.AccountView.writeDataU64 pool OFF_FEE_BPS feeBps
   LeanSVM.AccountView.writeDataU8 pool OFF_BUMP bump
+  LeanSVM.AccountView.writeDataU8 pool OFF_BOOTSTRAPPED 0
 
 @[noinline] def handleDeposit (input : Ptr) (payloadPtr payloadLen : UInt64) (progId : Ptr) :
     SolanaM Unit := do
@@ -131,12 +134,15 @@ abbrev OFF_BUMP    : UInt64 := Pool.off_bump
   let resA ← Geppetto.Token.accountAmount vaultA
   let resB ← Geppetto.Token.accountAmount vaultB
   let lpSupply ← Geppetto.Token.mintSupply lpMint
-  let lpToMint : UInt64 ← if lpSupply == 0 then do
-    Geppetto.require (amountA >= resA && amountB >= resB) ProgramError.invalidAccountData
+  let bootstrapped ← LeanSVM.AccountView.readDataU8 pool OFF_BOOTSTRAPPED
+  let lpToMint : UInt64 ← if bootstrapped == 0 then do
+    Geppetto.AccountView.requireWritable pool
+    Geppetto.require (lpSupply == 0) ProgramError.invalidAccountData
     let (pHi, pLo) := Geppetto.Math.mul128 amountA amountB
+    LeanSVM.AccountView.writeDataU8 pool OFF_BOOTSTRAPPED 1
     pure (Geppetto.Math.isqrt128 pHi pLo)
   else do
-    Geppetto.require (resA > 0 && resB > 0) ProgramError.invalidAccountData
+    Geppetto.require (lpSupply > 0 && resA > 0 && resB > 0) ProgramError.invalidAccountData
     let lpA ← Geppetto.Math.mulDiv64 amountA lpSupply resA
     let lpB ← Geppetto.Math.mulDiv64 amountB lpSupply resB
     pure (if lpA <= lpB then lpA else lpB)

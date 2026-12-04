@@ -115,7 +115,7 @@ impl PoolRig {
                 &d,
                 vec![
                     AccountMeta::new(self.payer.pubkey(), true),
-                    AccountMeta::new_readonly(self.pool, false),
+                    AccountMeta::new(self.pool, false),
                     AccountMeta::new_readonly(self.mint_a, false),
                     AccountMeta::new_readonly(self.mint_b, false),
                     AccountMeta::new(self.lp_mint, false),
@@ -145,7 +145,7 @@ impl PoolRig {
                 &d,
                 vec![
                     AccountMeta::new(self.payer.pubkey(), true),
-                    AccountMeta::new_readonly(self.pool, false),
+                    AccountMeta::new(self.pool, false),
                     AccountMeta::new_readonly(self.mint_a, false),
                     AccountMeta::new_readonly(self.mint_b, false),
                     AccountMeta::new(self.vault_a, false),
@@ -173,7 +173,7 @@ impl PoolRig {
                 &d,
                 vec![
                     AccountMeta::new(self.payer.pubkey(), true),
-                    AccountMeta::new_readonly(self.pool, false),
+                    AccountMeta::new(self.pool, false),
                     AccountMeta::new_readonly(self.mint_a, false),
                     AccountMeta::new_readonly(self.mint_b, false),
                     AccountMeta::new(self.lp_mint, false),
