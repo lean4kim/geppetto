@@ -1,0 +1,17 @@
+{
+  "name": "geppetto-ts-tests",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "tsx anchor_idl.test.ts"
+  },
+  "dependencies": {
+    "@solana/web3.js": "^1.98.0",
+    "litesvm": "^1.6.3"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}

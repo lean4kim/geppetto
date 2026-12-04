@@ -6,3 +6,4 @@ benches/target/
 *.so
 *.o
 .DS_Store
+tests/ts/node_modules/

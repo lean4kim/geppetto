@@ -1,4 +1,4 @@
-.PHONY: check build test proofs bench idl example new clean
+.PHONY: check build test test-ts proofs bench idl example new clean
 
 ELAN_BIN := $(HOME)/.elan/bin
 LAKE := $(ELAN_BIN)/lake
@@ -72,6 +72,9 @@ build/mint_and_burn.so: GeppettoExamples/MintAndBurn.lean Geppetto/*.lean
 
 test: build
 	cargo run --release --manifest-path tests/Cargo.toml --bin geppetto-tests
+
+test-ts: build/anchor_counter.so idl
+	npm --prefix tests/ts test
 
 proofs: check
 	$(LAKE) env lean scripts/Axioms.lean

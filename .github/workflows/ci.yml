@@ -39,5 +39,10 @@ jobs:
       - name: Compile all sBPF v3 .so binaries & run LiteSVM tests
         run: make test
 
+      - name: Run TypeScript IDL client test
+        run: |
+          npm --prefix tests/ts ci
+          make test-ts
+
       - name: Run LiteSVM CU & binary-size benchmarks
         run: make bench
