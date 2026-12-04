@@ -608,6 +608,195 @@ fn test_mint_and_burn() {
     println!("[PASS] mint_and_burn (mint: {} CUs, burn: {} CUs)", cu_mint, cu_burn);
 }
 
+fn test_token_parity() {
+    let mut svm = LiteSVM::new();
+    let prog_id = Address::new_unique();
+    load_so(&mut svm, prog_id, "mint_and_burn.so");
+
+    let auth = new_funded_account(&mut svm, 1_000_000_000);
+    let new_auth = new_funded_account(&mut svm, 1_000_000_000);
+    let mint = Keypair::new();
+    set_program_account(&mut svm, mint.pubkey(), token_program_id(), vec![0u8; 82], 2_000_000);
+
+    // 1. InitializeMint2 (tag 6, decimals = 6, mintAuth = auth, freezeAuth = new_auth)
+    let cu_init = send_ix(
+        &mut svm,
+        &auth,
+        &[&auth],
+        Instruction::new_with_bytes(
+            prog_id,
+            &[6u8, 6u8],
+            vec![
+                AccountMeta::new(mint.pubkey(), false),
+                AccountMeta::new_readonly(auth.pubkey(), false),
+                AccountMeta::new_readonly(new_auth.pubkey(), false),
+                AccountMeta::new_readonly(token_program_id(), false),
+            ],
+        ),
+    )
+    .expect("initialize_mint2");
+
+    let holder = create_spl_token_account(&mut svm, &mint.pubkey(), &auth.pubkey(), 0);
+
+    // 2. MintToChecked (tag 2)
+    let mut mint_chk = vec![2u8];
+    mint_chk.extend_from_slice(&500_000u64.to_le_bytes());
+    mint_chk.push(6u8);
+    let cu_mint = send_ix(
+        &mut svm,
+        &auth,
+        &[&auth],
+        Instruction::new_with_bytes(
+            prog_id,
+            &mint_chk,
+            vec![
+                AccountMeta::new(mint.pubkey(), false),
+                AccountMeta::new(holder, false),
+                AccountMeta::new_readonly(auth.pubkey(), true),
+                AccountMeta::new_readonly(token_program_id(), false),
+            ],
+        ),
+    )
+    .expect("mint_to_checked");
+    assert_eq!(read_token_amount(&svm, &holder), 500_000);
+
+    // 3. FreezeAccount (tag 4, signed by freezeAuth = new_auth) -> BurnChecked fails while frozen
+    send_ix(
+        &mut svm,
+        &new_auth,
+        &[&new_auth],
+        Instruction::new_with_bytes(
+            prog_id,
+            &[4u8],
+            vec![
+                AccountMeta::new(holder, false),
+                AccountMeta::new_readonly(mint.pubkey(), false),
+                AccountMeta::new_readonly(new_auth.pubkey(), true),
+                AccountMeta::new_readonly(token_program_id(), false),
+            ],
+        ),
+    )
+    .expect("freeze_account");
+
+    let mut burn_chk = vec![3u8];
+    burn_chk.extend_from_slice(&200_000u64.to_le_bytes());
+    burn_chk.push(6u8);
+    assert!(send_ix(
+        &mut svm,
+        &auth,
+        &[&auth],
+        Instruction::new_with_bytes(
+            prog_id,
+            &burn_chk,
+            vec![
+                AccountMeta::new(holder, false),
+                AccountMeta::new(mint.pubkey(), false),
+                AccountMeta::new_readonly(auth.pubkey(), true),
+                AccountMeta::new_readonly(token_program_id(), false),
+            ],
+        ),
+    )
+    .is_err());
+
+    // 4. ThawAccount (tag 5, signed by freezeAuth = new_auth) -> BurnChecked succeeds
+    send_ix(
+        &mut svm,
+        &new_auth,
+        &[&new_auth],
+        Instruction::new_with_bytes(
+            prog_id,
+            &[5u8],
+            vec![
+                AccountMeta::new(holder, false),
+                AccountMeta::new_readonly(mint.pubkey(), false),
+                AccountMeta::new_readonly(new_auth.pubkey(), true),
+                AccountMeta::new_readonly(token_program_id(), false),
+            ],
+        ),
+    )
+    .expect("thaw_account");
+
+    let mut burn_chk_ok = vec![3u8];
+    burn_chk_ok.extend_from_slice(&150_000u64.to_le_bytes());
+    burn_chk_ok.push(6u8);
+    let cu_burn = send_ix(
+        &mut svm,
+        &auth,
+        &[&auth],
+        Instruction::new_with_bytes(
+            prog_id,
+            &burn_chk_ok,
+            vec![
+                AccountMeta::new(holder, false),
+                AccountMeta::new(mint.pubkey(), false),
+                AccountMeta::new_readonly(auth.pubkey(), true),
+                AccountMeta::new_readonly(token_program_id(), false),
+            ],
+        ),
+    )
+    .expect("burn_checked");
+    assert_eq!(read_token_amount(&svm, &holder), 350_000);
+
+    // 5. SetAuthority (tag 7, authType=0 MintTokens -> new_auth)
+    send_ix(
+        &mut svm,
+        &auth,
+        &[&auth],
+        Instruction::new_with_bytes(
+            prog_id,
+            &[7u8, 0u8],
+            vec![
+                AccountMeta::new(mint.pubkey(), false),
+                AccountMeta::new_readonly(auth.pubkey(), true),
+                AccountMeta::new_readonly(new_auth.pubkey(), false),
+                AccountMeta::new_readonly(token_program_id(), false),
+            ],
+        ),
+    )
+    .expect("set_authority");
+
+    // Old authority fails, new authority succeeds
+    assert!(send_ix(
+        &mut svm,
+        &auth,
+        &[&auth],
+        Instruction::new_with_bytes(
+            prog_id,
+            &mint_chk,
+            vec![
+                AccountMeta::new(mint.pubkey(), false),
+                AccountMeta::new(holder, false),
+                AccountMeta::new_readonly(auth.pubkey(), true),
+                AccountMeta::new_readonly(token_program_id(), false),
+            ],
+        ),
+    )
+    .is_err());
+
+    send_ix(
+        &mut svm,
+        &new_auth,
+        &[&new_auth],
+        Instruction::new_with_bytes(
+            prog_id,
+            &mint_chk,
+            vec![
+                AccountMeta::new(mint.pubkey(), false),
+                AccountMeta::new(holder, false),
+                AccountMeta::new_readonly(new_auth.pubkey(), true),
+                AccountMeta::new_readonly(token_program_id(), false),
+            ],
+        ),
+    )
+    .expect("new_auth mint_to_checked");
+    assert_eq!(read_token_amount(&svm, &holder), 850_000);
+
+    println!(
+        "[PASS] token_parity (initMint2: {} CUs, mintChecked: {} CUs, burnChecked: {} CUs)",
+        cu_init, cu_mint, cu_burn
+    );
+}
+
 fn test_amm() {
     let mut svm = LiteSVM::new();
     let prog_id = Address::new_unique();
@@ -1335,6 +1524,7 @@ fn main() {
         ("anchor_counter", test_anchor_counter),
         ("token_vault", test_token_vault),
         ("mint_and_burn", test_mint_and_burn),
+        ("token_parity", test_token_parity),
         ("amm", test_amm),
         ("token2022_transfer", test_token2022_transfer),
         ("security_regressions", test_security_regressions),
