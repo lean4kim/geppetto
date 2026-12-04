@@ -810,6 +810,279 @@ fn test_token2022_transfer() {
     println!("[PASS] token2022_transfer ({} CUs)", cu);
 }
 
+fn test_security_regressions() {
+    // 1. H4: AnchorCounter cannot be re-initialized by an attacker
+    {
+        let mut svm = LiteSVM::new();
+        let prog_id = Address::new_unique();
+        load_so(&mut svm, prog_id, "anchor_counter.so");
+        let auth = new_funded_account(&mut svm, 1_000_000_000);
+        let attacker = new_funded_account(&mut svm, 1_000_000_000);
+        let counter = Keypair::new();
+        set_program_account(&mut svm, counter.pubkey(), prog_id, vec![0u8; 48], 1_000_000);
+
+        let ix_init: u64 = 0xed9b980d1f6dafaf;
+        let mut init_data = ix_init.to_le_bytes().to_vec();
+        init_data.extend_from_slice(&1u64.to_le_bytes());
+        send_ix(
+            &mut svm,
+            &auth,
+            &[&auth],
+            Instruction::new_with_bytes(
+                prog_id,
+                &init_data,
+                vec![
+                    AccountMeta::new(counter.pubkey(), false),
+                    AccountMeta::new_readonly(auth.pubkey(), true),
+                ],
+            ),
+        )
+        .expect("initial init");
+
+        // Attacker re-init attempt must fail
+        assert!(send_ix(
+            &mut svm,
+            &attacker,
+            &[&attacker],
+            Instruction::new_with_bytes(
+                prog_id,
+                &init_data,
+                vec![
+                    AccountMeta::new(counter.pubkey(), false),
+                    AccountMeta::new_readonly(attacker.pubkey(), true),
+                ],
+            ),
+        )
+        .is_err());
+    }
+
+    // 2. C1 + H1: AMM rejects fake vaults and external/pre-minted LP mints
+    {
+        let mut svm = LiteSVM::new();
+        let prog_id = Address::new_unique();
+        load_so(&mut svm, prog_id, "amm.so");
+        let payer = new_funded_account(&mut svm, 5_000_000_000);
+        let mint_a = create_spl_mint(&mut svm, &payer.pubkey(), 6);
+        let mint_b = create_spl_mint(&mut svm, &payer.pubkey(), 6);
+        let (pool, bump) =
+            Address::find_program_address(&[b"pool", mint_a.as_ref(), mint_b.as_ref()], &prog_id);
+        let vault_a = create_spl_token_account(&mut svm, &mint_a, &pool, 0);
+        let vault_b = create_spl_token_account(&mut svm, &mint_b, &pool, 0);
+
+        // H1: LP mint with external authority (payer instead of pool) must fail
+        let bad_lp_mint = create_spl_mint(&mut svm, &payer.pubkey(), 6);
+        let mut init_d = vec![0u8];
+        init_d.extend_from_slice(&30u64.to_le_bytes());
+        init_d.push(bump);
+        assert!(send_ix(
+            &mut svm,
+            &payer,
+            &[&payer],
+            Instruction::new_with_bytes(
+                prog_id,
+                &init_d,
+                vec![
+                    AccountMeta::new(payer.pubkey(), true),
+                    AccountMeta::new(pool, false),
+                    AccountMeta::new_readonly(mint_a, false),
+                    AccountMeta::new_readonly(mint_b, false),
+                    AccountMeta::new_readonly(bad_lp_mint, false),
+                    AccountMeta::new_readonly(vault_a, false),
+                    AccountMeta::new_readonly(vault_b, false),
+                    AccountMeta::new_readonly(system_program_id(), false),
+                ],
+            ),
+        )
+        .is_err());
+
+        // Proper init + deposit
+        let lp_mint = create_spl_mint(&mut svm, &pool, 6);
+        send_ix(
+            &mut svm,
+            &payer,
+            &[&payer],
+            Instruction::new_with_bytes(
+                prog_id,
+                &init_d,
+                vec![
+                    AccountMeta::new(payer.pubkey(), true),
+                    AccountMeta::new(pool, false),
+                    AccountMeta::new_readonly(mint_a, false),
+                    AccountMeta::new_readonly(mint_b, false),
+                    AccountMeta::new_readonly(lp_mint, false),
+                    AccountMeta::new_readonly(vault_a, false),
+                    AccountMeta::new_readonly(vault_b, false),
+                    AccountMeta::new_readonly(system_program_id(), false),
+                ],
+            ),
+        )
+        .expect("amm init");
+
+        let user_ata_a = create_spl_token_account(&mut svm, &mint_a, &payer.pubkey(), 10_000_000);
+        let user_ata_b = create_spl_token_account(&mut svm, &mint_b, &payer.pubkey(), 10_000_000);
+        let user_lp_ata = create_spl_token_account(&mut svm, &lp_mint, &payer.pubkey(), 0);
+        let mut dep_d = vec![1u8];
+        dep_d.extend_from_slice(&1_000_000u64.to_le_bytes());
+        dep_d.extend_from_slice(&1_000_000u64.to_le_bytes());
+        dep_d.extend_from_slice(&1u64.to_le_bytes());
+        send_ix(
+            &mut svm,
+            &payer,
+            &[&payer],
+            Instruction::new_with_bytes(
+                prog_id,
+                &dep_d,
+                vec![
+                    AccountMeta::new(payer.pubkey(), true),
+                    AccountMeta::new_readonly(pool, false),
+                    AccountMeta::new_readonly(mint_a, false),
+                    AccountMeta::new_readonly(mint_b, false),
+                    AccountMeta::new(lp_mint, false),
+                    AccountMeta::new(vault_a, false),
+                    AccountMeta::new(vault_b, false),
+                    AccountMeta::new(user_ata_a, false),
+                    AccountMeta::new(user_ata_b, false),
+                    AccountMeta::new(user_lp_ata, false),
+                    AccountMeta::new_readonly(token_program_id(), false),
+                ],
+            ),
+        )
+        .expect("amm deposit");
+
+        // C1: Swap with fake vault_a (same mint_a, inflated balance) must fail
+        let fake_vault_a = create_spl_token_account(&mut svm, &mint_a, &payer.pubkey(), 1_000_000_000);
+        let mut swap_d = vec![2u8];
+        swap_d.extend_from_slice(&10_000u64.to_le_bytes());
+        swap_d.extend_from_slice(&1u64.to_le_bytes());
+        swap_d.push(1u8);
+        assert!(send_ix(
+            &mut svm,
+            &payer,
+            &[&payer],
+            Instruction::new_with_bytes(
+                prog_id,
+                &swap_d,
+                vec![
+                    AccountMeta::new(payer.pubkey(), true),
+                    AccountMeta::new_readonly(pool, false),
+                    AccountMeta::new_readonly(mint_a, false),
+                    AccountMeta::new_readonly(mint_b, false),
+                    AccountMeta::new(fake_vault_a, false),
+                    AccountMeta::new(vault_b, false),
+                    AccountMeta::new(user_ata_a, false),
+                    AccountMeta::new(user_ata_b, false),
+                    AccountMeta::new_readonly(token_program_id(), false),
+                ],
+            ),
+        )
+        .is_err());
+    }
+
+    // 3. C2 + H3: Escrow rejects spoofed maker_ata_b, fake vault, and violated taker quote bounds
+    {
+        let mut svm = LiteSVM::new();
+        let prog_id = Address::new_unique();
+        load_so(&mut svm, prog_id, "escrow.so");
+        let maker = new_funded_account(&mut svm, 2_000_000_000);
+        let taker = new_funded_account(&mut svm, 2_000_000_000);
+        let mint_a = create_spl_mint(&mut svm, &maker.pubkey(), 6);
+        let mint_b = create_spl_mint(&mut svm, &taker.pubkey(), 6);
+        let seed: u64 = 7;
+        let (escrow, bump) = Address::find_program_address(
+            &[b"escrow", maker.pubkey().as_ref(), &seed.to_le_bytes()],
+            &prog_id,
+        );
+        let maker_ata_a = create_spl_token_account(&mut svm, &mint_a, &maker.pubkey(), 1_000);
+        let maker_ata_b = create_spl_token_account(&mut svm, &mint_b, &maker.pubkey(), 0);
+        let taker_ata_a = create_spl_token_account(&mut svm, &mint_a, &taker.pubkey(), 0);
+        let taker_ata_b = create_spl_token_account(&mut svm, &mint_b, &taker.pubkey(), 500);
+        let vault = create_spl_token_account(&mut svm, &mint_a, &escrow, 0);
+
+        let mut make_d = vec![0u8];
+        make_d.extend_from_slice(&seed.to_le_bytes());
+        make_d.extend_from_slice(&500u64.to_le_bytes());
+        make_d.extend_from_slice(&1_000u64.to_le_bytes());
+        make_d.push(bump);
+        send_ix(
+            &mut svm,
+            &maker,
+            &[&maker],
+            Instruction::new_with_bytes(
+                prog_id,
+                &make_d,
+                vec![
+                    AccountMeta::new(maker.pubkey(), true),
+                    AccountMeta::new(escrow, false),
+                    AccountMeta::new_readonly(mint_a, false),
+                    AccountMeta::new_readonly(mint_b, false),
+                    AccountMeta::new(maker_ata_a, false),
+                    AccountMeta::new(vault, false),
+                    AccountMeta::new_readonly(system_program_id(), false),
+                    AccountMeta::new_readonly(token_program_id(), false),
+                ],
+            ),
+        )
+        .expect("escrow make");
+
+        // C2: Attacker-owned destination for mint_b must fail
+        let attacker_ata_b = create_spl_token_account(&mut svm, &mint_b, &taker.pubkey(), 0);
+        let mut take_d = vec![1u8];
+        take_d.extend_from_slice(&500u64.to_le_bytes());
+        take_d.extend_from_slice(&1_000u64.to_le_bytes());
+        assert!(send_ix(
+            &mut svm,
+            &taker,
+            &[&taker],
+            Instruction::new_with_bytes(
+                prog_id,
+                &take_d,
+                vec![
+                    AccountMeta::new(taker.pubkey(), true),
+                    AccountMeta::new(maker.pubkey(), false),
+                    AccountMeta::new(escrow, false),
+                    AccountMeta::new_readonly(mint_a, false),
+                    AccountMeta::new_readonly(mint_b, false),
+                    AccountMeta::new(vault, false),
+                    AccountMeta::new(taker_ata_a, false),
+                    AccountMeta::new(taker_ata_b, false),
+                    AccountMeta::new(attacker_ata_b, false),
+                    AccountMeta::new_readonly(token_program_id(), false),
+                ],
+            ),
+        )
+        .is_err());
+
+        // H3: maxPayment < receive must fail
+        let mut bad_quote = vec![1u8];
+        bad_quote.extend_from_slice(&499u64.to_le_bytes());
+        bad_quote.extend_from_slice(&1_000u64.to_le_bytes());
+        assert!(send_ix(
+            &mut svm,
+            &taker,
+            &[&taker],
+            Instruction::new_with_bytes(
+                prog_id,
+                &bad_quote,
+                vec![
+                    AccountMeta::new(taker.pubkey(), true),
+                    AccountMeta::new(maker.pubkey(), false),
+                    AccountMeta::new(escrow, false),
+                    AccountMeta::new_readonly(mint_a, false),
+                    AccountMeta::new_readonly(mint_b, false),
+                    AccountMeta::new(vault, false),
+                    AccountMeta::new(taker_ata_a, false),
+                    AccountMeta::new(taker_ata_b, false),
+                    AccountMeta::new(maker_ata_b, false),
+                    AccountMeta::new_readonly(token_program_id(), false),
+                ],
+            ),
+        )
+        .is_err());
+    }
+
+    println!("[PASS] security_regressions (H4 re-init, H1 LP mint, C1 fake vault, C2 fake dest, H3 quote)");
+}
+
 fn main() {
     let filter = std::env::args().nth(1);
     let tests: &[(&str, fn())] = &[
@@ -827,6 +1100,7 @@ fn main() {
         ("mint_and_burn", test_mint_and_burn),
         ("amm", test_amm),
         ("token2022_transfer", test_token2022_transfer),
+        ("security_regressions", test_security_regressions),
     ];
     let mut ran = 0usize;
     for (name, f) in tests {
