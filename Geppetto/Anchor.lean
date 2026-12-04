@@ -15,9 +15,10 @@ namespace Geppetto.Anchor
 
 open LeanSVM
 
-/-- Verify an 8-byte Anchor account discriminator at data offset `0`. -/
+/-- Verify an 8-byte Anchor account discriminator at data offset `0` (with length check). -/
 @[inline] def requireDiscriminator (acc : LeanSVM.AccountView) (disc : UInt64)
     (err : UInt64 := ProgramError.invalidAccountData) : SolanaM Unit := do
+  Geppetto.AccountView.requireMinDataLen acc 8
   let got ← LeanSVM.AccountView.readDataU64 acc 0
   SolanaM.require (got == disc) err
 
@@ -25,10 +26,12 @@ open LeanSVM
 @[inline] def writeDiscriminator (acc : LeanSVM.AccountView) (disc : UInt64) : SolanaM Unit :=
   LeanSVM.AccountView.writeDataU64 acc 0 disc
 
-/-- Anchor-style `has_one` check: `acc.data[fieldOff .. fieldOff+32) == target.key`. -/
+/-- Anchor-style `has_one` check: `acc.data[fieldOff .. fieldOff+32) == target.key` (with bounds check). -/
 @[inline] def requireHasOne (acc : LeanSVM.AccountView) (fieldOff : UInt64)
     (target : LeanSVM.AccountView)
     (err : UInt64 := ProgramError.missingRequiredSignature) : SolanaM Unit := do
+  let len ← LeanSVM.AccountView.dataLen acc
+  SolanaM.require (fieldOff <= len && 32 <= len - fieldOff) ProgramError.accountDataTooSmall
   let ok ← pubkeyEq (LeanSVM.AccountView.dataPtr acc + fieldOff) (LeanSVM.AccountView.keyPtr target)
   SolanaM.require ok err
 
@@ -221,46 +224,65 @@ macro "anchor_update_ctx " ctx:ident
 theorem requireDiscriminator_pure (acc : LeanSVM.AccountView) (disc err : UInt64) :
     LeanSVM.Verify.PureM (requireDiscriminator acc disc err) := by
   unfold requireDiscriminator LeanSVM.AccountView.readDataU64
-  exact LeanSVM.Verify.PureM.bind (LeanSVM.Verify.PureM.rawLoadU64 _)
-    (fun _ => LeanSVM.Verify.PureM.require _ _)
+  exact LeanSVM.Verify.PureM.bind (Geppetto.Verify.requireMinDataLen_pure acc 8 _)
+    (fun _ => LeanSVM.Verify.PureM.bind (LeanSVM.Verify.PureM.rawLoadU64 _)
+      (fun _ => LeanSVM.Verify.PureM.require _ _))
 
 theorem requireDiscriminator_ok (acc : LeanSVM.AccountView) (disc err : UInt64)
     (s s' : LeanSVM.SvmState)
     (h : requireDiscriminator acc disc err s = .ok () s') :
     s.readU64 (acc + LeanSVM.ABI.accDataOffset) = disc := by
-  unfold requireDiscriminator LeanSVM.AccountView.readDataU64 LeanSVM.rawLoadU64
-    LeanSVM.SolanaM.require at h
+  unfold requireDiscriminator at h
   dsimp only [bind, LeanSVM.SolanaM.bind] at h
-  by_cases heq : s.readU64 (acc + (LeanSVM.ABI.accDataOffset + 0)) = disc
-  · simpa using heq
-  · have hF : (s.readU64 (acc + (LeanSVM.ABI.accDataOffset + 0)) == disc) = false :=
-      beq_false_of_ne heq
-    rw [hF] at h; simp [LeanSVM.SolanaM.fail] at h
+  cases hl : Geppetto.AccountView.requireMinDataLen acc 8 ProgramError.accountDataTooSmall s with
+  | err _ _ => rw [hl] at h; cases h
+  | ok _ s1 =>
+    rw [hl] at h; dsimp only at h
+    have hs1 : s1 = s := Geppetto.Verify.requireMinDataLen_pure acc 8 _ s () s1 hl
+    rw [hs1] at h
+    unfold LeanSVM.AccountView.readDataU64 LeanSVM.rawLoadU64 LeanSVM.SolanaM.require at h
+    dsimp only at h
+    by_cases heq : s.readU64 (acc + (LeanSVM.ABI.accDataOffset + 0)) = disc
+    · simpa using heq
+    · have hF : (s.readU64 (acc + (LeanSVM.ABI.accDataOffset + 0)) == disc) = false :=
+        beq_false_of_ne heq
+      rw [hF] at h; simp [LeanSVM.SolanaM.fail] at h
 
 theorem requireHasOne_pure (acc : LeanSVM.AccountView) (fieldOff : UInt64)
     (target : LeanSVM.AccountView) (err : UInt64) :
     LeanSVM.Verify.PureM (requireHasOne acc fieldOff target err) := by
-  unfold requireHasOne
-  exact LeanSVM.Verify.PureM.bind (LeanSVM.Verify.PureM.pubkeyEq _ _)
-    (fun _ => LeanSVM.Verify.PureM.require _ _)
+  unfold requireHasOne LeanSVM.AccountView.dataLen
+  exact LeanSVM.Verify.PureM.bind (LeanSVM.Verify.PureM.rawLoadU64 _) (fun _ =>
+    LeanSVM.Verify.PureM.bind (LeanSVM.Verify.PureM.require _ _) (fun _ =>
+      LeanSVM.Verify.PureM.bind (LeanSVM.Verify.PureM.pubkeyEq _ _)
+        (fun _ => LeanSVM.Verify.PureM.require _ _)))
 
 theorem requireHasOne_ok (acc : LeanSVM.AccountView) (fieldOff : UInt64)
     (target : LeanSVM.AccountView) (err : UInt64) (s s' : LeanSVM.SvmState)
     (h : requireHasOne acc fieldOff target err s = .ok () s') :
     LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.dataPtr acc + fieldOff) =
       LeanSVM.Verify.readPubkey s (LeanSVM.AccountView.keyPtr target) := by
-  unfold requireHasOne at h
+  unfold requireHasOne LeanSVM.AccountView.dataLen LeanSVM.rawLoadU64 at h
   dsimp only [bind, LeanSVM.SolanaM.bind] at h
-  cases hpe : LeanSVM.pubkeyEq (LeanSVM.AccountView.dataPtr acc + fieldOff)
-      (LeanSVM.AccountView.keyPtr target) s with
-  | err _ _ => rw [hpe] at h; cases h
-  | ok b sb =>
-    rw [hpe] at h; dsimp only at h
-    have hspec := (LeanSVM.Verify.pubkeyEq_ok_iff _ _ b s sb).mp hpe
-    rw [hspec.2] at h
-    cases b
-    · unfold LeanSVM.SolanaM.require at h; simp [LeanSVM.SolanaM.fail] at h
-    · exact of_decide_eq_true (by simpa using hspec.1.symm)
+  by_cases hlen : (fieldOff <= s.readU64 (acc + LeanSVM.ABI.accDataLenOffset) &&
+      32 <= s.readU64 (acc + LeanSVM.ABI.accDataLenOffset) - fieldOff) = true
+  · change (LeanSVM.SolanaM.require _ _ >>= fun _ => _) s = .ok () s' at h
+    unfold LeanSVM.SolanaM.require at h
+    rw [hlen] at h; simp only [↓reduceIte, Bind.bind, LeanSVM.SolanaM.bind, LeanSVM.SolanaM.pure] at h
+    cases hpe : LeanSVM.pubkeyEq (LeanSVM.AccountView.dataPtr acc + fieldOff)
+        (LeanSVM.AccountView.keyPtr target) s with
+    | err _ _ => rw [hpe] at h; cases h
+    | ok b sb =>
+      rw [hpe] at h; dsimp only at h
+      have hspec := (LeanSVM.Verify.pubkeyEq_ok_iff _ _ b s sb).mp hpe
+      rw [hspec.2] at h
+      cases b
+      · simp [LeanSVM.SolanaM.fail] at h
+      · exact of_decide_eq_true (by simpa using hspec.1.symm)
+  · have hlf := Bool.eq_false_iff.mpr hlen
+    change (LeanSVM.SolanaM.require _ _ >>= fun _ => _) s = .ok () s' at h
+    unfold LeanSVM.SolanaM.require at h
+    rw [hlf] at h; simp [Bind.bind, LeanSVM.SolanaM.fail, LeanSVM.SolanaM.bind] at h
 
 
 

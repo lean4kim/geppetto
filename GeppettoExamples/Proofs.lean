@@ -188,7 +188,10 @@ theorem tokenVault_withdraw_requires_unlocked_and_owner
       solana_vc h
       refine ⟨by assumption, by assumption, by assumption,
         of_decide_eq_true (by simpa using hspec.1.symm), ?_⟩
-      simpa using ‹decide (nowTs ≥ s3.readU64 (vaultState + (ABI.accDataOffset + GeppettoExamples.TokenVault.OFF_UNLOCK_TS))) = true›
+      have hts := ‹((nowTs >>> 63 == 0 && s3.readU64 (vaultState + (ABI.accDataOffset + GeppettoExamples.TokenVault.OFF_UNLOCK_TS)) >>> 63 == 0) &&
+        decide (nowTs ≥ s3.readU64 (vaultState + (ABI.accDataOffset + GeppettoExamples.TokenVault.OFF_UNLOCK_TS)))) = true›
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hts
+      exact hts.2
 
 /-- `Escrow.handleMake` only succeeds if `maker` signed, `escrow` is empty (`data_len = 0, lamports = 0`),
     and both `receive > 0` and `deposit > 0`. -/

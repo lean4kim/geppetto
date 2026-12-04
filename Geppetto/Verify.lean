@@ -197,21 +197,29 @@ theorem transferLamports_spec (src dst : LeanSVM.AccountView) (amount : UInt64) 
     amount ≤ srcLam ∧ dstLam.toNat + amount.toNat < UInt64.size := by
   unfold Geppetto.AccountView.transferLamports LeanSVM.AccountView.lamports at h
   dsimp only [bind, SolanaM.bind] at h
-  unfold LeanSVM.rawLoadU64 at h
-  dsimp only at h
-  unfold SolanaM.require at h
-  by_cases hge : s.readU64 (src + ABI.accLamportsOffset) ≥ amount
-  · have hgeT : decide (s.readU64 (src + ABI.accLamportsOffset) ≥ amount) = true := decide_eq_true hge
-    rw [hgeT] at h; simp [SolanaM.pure] at h
-    cases hadd : checkedAdd64 (s.readU64 (dst + ABI.accLamportsOffset)) amount s with
-    | err _ _ => rw [hadd] at h; cases h
-    | ok newDst sadd =>
-      rw [hadd] at h
-      have hspec := (LeanSVM.Verify.checkedAdd64_ok_iff _ _ newDst s sadd).mp hadd
-      exact ⟨hge, hspec.1⟩
-  · have hgeF : decide (s.readU64 (src + ABI.accLamportsOffset) ≥ amount) = false :=
-      decide_eq_false hge
-    rw [hgeF] at h; simp [SolanaM.fail] at h
+  cases hpe : pubkeyEq (LeanSVM.AccountView.keyPtr src) (LeanSVM.AccountView.keyPtr dst) s with
+  | err _ _ => rw [hpe] at h; cases h
+  | ok same s0 =>
+    rw [hpe] at h; dsimp only at h
+    have hs0 : s0 = s := (LeanSVM.Verify.pubkeyEq_ok_iff _ _ same s s0).mp hpe |>.2
+    rw [hs0] at h
+    cases same
+    · simp only [Bool.not_false, ↓reduceIte, SolanaM.require, SolanaM.pure] at h
+      unfold LeanSVM.rawLoadU64 at h
+      dsimp only at h
+      by_cases hge : s.readU64 (src + ABI.accLamportsOffset) ≥ amount
+      · have hgeT : decide (s.readU64 (src + ABI.accLamportsOffset) ≥ amount) = true := decide_eq_true hge
+        rw [hgeT] at h; simp [SolanaM.pure] at h
+        cases hadd : checkedAdd64 (s.readU64 (dst + ABI.accLamportsOffset)) amount s with
+        | err _ _ => rw [hadd] at h; cases h
+        | ok newDst sadd =>
+          rw [hadd] at h
+          have hspec := (LeanSVM.Verify.checkedAdd64_ok_iff _ _ newDst s sadd).mp hadd
+          exact ⟨hge, hspec.1⟩
+      · have hgeF : decide (s.readU64 (src + ABI.accLamportsOffset) ≥ amount) = false :=
+          decide_eq_false hge
+        rw [hgeF] at h; simp [SolanaM.fail] at h
+    · simp [SolanaM.require, SolanaM.fail] at h
 
 theorem close_requires_writable_and_no_overflow (target recipient : LeanSVM.AccountView)
     (s s' : SvmState)
@@ -303,17 +311,21 @@ theorem requireNonDup_pure (acc : LeanSVM.AccountView) (err : UInt64) :
 theorem safe_checkSigner_pure (acc : LeanSVM.AccountView) (err : UInt64) :
     PureM (Geppetto.Safe.checkSigner acc err) := by
   unfold Geppetto.Safe.checkSigner
-  exact PureM.bind (requireSigner_pure acc err) (fun _ => PureM.pure _)
+  exact PureM.bind (requireNonDup_pure acc _) (fun _ =>
+    PureM.bind (requireSigner_pure acc err) (fun _ => PureM.pure _))
 
 theorem safe_checkWritable_pure (acc : LeanSVM.AccountView) (err : UInt64) :
     PureM (Geppetto.Safe.checkWritable acc err) := by
   unfold Geppetto.Safe.checkWritable
-  exact PureM.bind (requireWritable_pure acc err) (fun _ => PureM.pure _)
+  exact PureM.bind (requireNonDup_pure acc _) (fun _ =>
+    PureM.bind (requireWritable_pure acc err) (fun _ => PureM.pure _))
 
 theorem safe_checkEmpty_pure (acc : LeanSVM.AccountView) :
     PureM (Geppetto.Safe.checkEmpty acc) := by
   unfold Geppetto.Safe.checkEmpty
-  exact PureM.bind (requireWritable_pure acc _) (fun _ => PureM.bind (requireEmpty_pure acc _) (fun _ => PureM.pure _))
+  exact PureM.bind (requireNonDup_pure acc _) (fun _ =>
+    PureM.bind (requireWritable_pure acc _) (fun _ =>
+      PureM.bind (requireEmpty_pure acc _) (fun _ => PureM.pure _)))
 
 theorem safe_checkSystemProg_pure (acc : LeanSVM.AccountView) :
     PureM (Geppetto.Safe.checkSystemProg acc) := by
@@ -349,14 +361,16 @@ theorem seq_val_ok {α : Type} {m1 : SolanaM α} {m2 : α → SolanaM Unit}
 theorem safe_checkMutSigner_pure (acc : LeanSVM.AccountView) :
     PureM (Geppetto.Safe.checkMutSigner acc) := by
   unfold Geppetto.Safe.checkMutSigner
-  exact PureM.bind (requireSigner_pure acc _) (fun _ =>
-    PureM.bind (requireWritable_pure acc _) (fun _ => PureM.pure _))
+  exact PureM.bind (requireNonDup_pure acc _) (fun _ =>
+    PureM.bind (requireSigner_pure acc _) (fun _ =>
+      PureM.bind (requireWritable_pure acc _) (fun _ => PureM.pure _)))
 
 theorem safe_checkOwned_pure (acc : LeanSVM.AccountView) (progId : Ptr) (space : UInt64) :
     PureM (Geppetto.Safe.checkOwned acc progId space) := by
   unfold Geppetto.Safe.checkOwned
-  exact PureM.bind (requireOwner_pure acc progId _) (fun _ =>
-    PureM.bind (requireDataLen_pure acc space _) (fun _ => PureM.pure _))
+  exact PureM.bind (requireNonDup_pure acc _) (fun _ =>
+    PureM.bind (requireOwner_pure acc progId _) (fun _ =>
+      PureM.bind (requireDataLen_pure acc space _) (fun _ => PureM.pure _)))
 
 theorem safe_checkSigner_ok (acc : LeanSVM.AccountView) (err : UInt64)
     (v : Geppetto.Safe.SignerView) (s s' : SvmState)
@@ -364,13 +378,19 @@ theorem safe_checkSigner_ok (acc : LeanSVM.AccountView) (err : UInt64)
     s.readU8 (acc + ABI.accIsSignerOffset) ≠ 0 ∧ v.raw = acc := by
   unfold Geppetto.Safe.checkSigner at h
   dsimp only [Bind.bind, SolanaM.bind] at h
-  cases hr : Geppetto.AccountView.requireSigner acc err s with
-  | err _ _ => rw [hr] at h; cases h
-  | ok _ sr =>
-    rw [hr] at h
-    simp only [Pure.pure, SolanaM.pure] at h
-    cases h
-    exact ⟨(requireSigner_ok_iff acc err s s').mp hr |>.2, rfl⟩
+  cases hd : Geppetto.AccountView.requireNonDup acc ProgramError.invalidAccountData s with
+  | err _ _ => rw [hd] at h; cases h
+  | ok _ s0 =>
+    rw [hd] at h; dsimp only at h
+    have hs0 : s0 = s := requireNonDup_pure acc _ s () s0 hd
+    rw [hs0] at h
+    cases hr : Geppetto.AccountView.requireSigner acc err s with
+    | err _ _ => rw [hr] at h; cases h
+    | ok _ sr =>
+      rw [hr] at h
+      simp only [Pure.pure, SolanaM.pure] at h
+      cases h
+      exact ⟨(requireSigner_ok_iff acc err s s').mp hr |>.2, rfl⟩
 
 theorem safe_checkWritable_ok (acc : LeanSVM.AccountView) (err : UInt64)
     (v : Geppetto.Safe.WritableView) (s s' : SvmState)
@@ -378,13 +398,19 @@ theorem safe_checkWritable_ok (acc : LeanSVM.AccountView) (err : UInt64)
     s.readU8 (acc + ABI.accIsWritableOffset) ≠ 0 ∧ v.raw = acc := by
   unfold Geppetto.Safe.checkWritable at h
   dsimp only [Bind.bind, SolanaM.bind] at h
-  cases hr : Geppetto.AccountView.requireWritable acc err s with
-  | err _ _ => rw [hr] at h; cases h
-  | ok _ sr =>
-    rw [hr] at h
-    simp only [Pure.pure, SolanaM.pure] at h
-    cases h
-    exact ⟨(requireWritable_ok_iff acc err s s').mp hr |>.2, rfl⟩
+  cases hd : Geppetto.AccountView.requireNonDup acc ProgramError.invalidAccountData s with
+  | err _ _ => rw [hd] at h; cases h
+  | ok _ s0 =>
+    rw [hd] at h; dsimp only at h
+    have hs0 : s0 = s := requireNonDup_pure acc _ s () s0 hd
+    rw [hs0] at h
+    cases hr : Geppetto.AccountView.requireWritable acc err s with
+    | err _ _ => rw [hr] at h; cases h
+    | ok _ sr =>
+      rw [hr] at h
+      simp only [Pure.pure, SolanaM.pure] at h
+      cases h
+      exact ⟨(requireWritable_ok_iff acc err s s').mp hr |>.2, rfl⟩
 
 theorem safe_checkMutSigner_ok (acc : LeanSVM.AccountView)
     (v : Geppetto.Safe.MutSignerView) (s s' : SvmState)
@@ -393,17 +419,23 @@ theorem safe_checkMutSigner_ok (acc : LeanSVM.AccountView)
     s.readU8 (acc + ABI.accIsWritableOffset) ≠ 0 ∧ v.raw = acc := by
   unfold Geppetto.Safe.checkMutSigner at h
   dsimp only [Bind.bind, SolanaM.bind] at h
-  cases hs : Geppetto.AccountView.requireSigner acc ProgramError.missingRequiredSignature s with
-  | err _ _ => rw [hs] at h; cases h
-  | ok _ s1 =>
-    rw [hs] at h; dsimp only at h
-    rcases (requireSigner_ok_iff acc _ s s1).mp hs with ⟨rfl, hSig⟩
-    cases hw : Geppetto.AccountView.requireWritable acc ProgramError.invalidAccountData s1 with
-    | err _ _ => rw [hw] at h; cases h
-    | ok _ s2 =>
-      rw [hw] at h; simp only [Pure.pure, SolanaM.pure] at h
-      cases h
-      exact ⟨hSig, (requireWritable_ok_iff acc _ s1 s').mp hw |>.2, rfl⟩
+  cases hd : Geppetto.AccountView.requireNonDup acc ProgramError.invalidAccountData s with
+  | err _ _ => rw [hd] at h; cases h
+  | ok _ s0 =>
+    rw [hd] at h; dsimp only at h
+    have hs0 : s0 = s := requireNonDup_pure acc _ s () s0 hd
+    rw [hs0] at h
+    cases hs : Geppetto.AccountView.requireSigner acc ProgramError.missingRequiredSignature s with
+    | err _ _ => rw [hs] at h; cases h
+    | ok _ s1 =>
+      rw [hs] at h; dsimp only at h
+      rcases (requireSigner_ok_iff acc _ s s1).mp hs with ⟨rfl, hSig⟩
+      cases hw : Geppetto.AccountView.requireWritable acc ProgramError.invalidAccountData s1 with
+      | err _ _ => rw [hw] at h; cases h
+      | ok _ s2 =>
+        rw [hw] at h; simp only [Pure.pure, SolanaM.pure] at h
+        cases h
+        exact ⟨hSig, (requireWritable_ok_iff acc _ s1 s').mp hw |>.2, rfl⟩
 
 theorem safe_checkEmpty_ok (acc : LeanSVM.AccountView)
     (v : Geppetto.Safe.EmptyView) (s s' : SvmState)
@@ -413,18 +445,24 @@ theorem safe_checkEmpty_ok (acc : LeanSVM.AccountView)
     s.readU64 (acc + ABI.accLamportsOffset) = 0 ∧ v.raw = acc := by
   unfold Geppetto.Safe.checkEmpty at h
   dsimp only [Bind.bind, SolanaM.bind] at h
-  cases hw : Geppetto.AccountView.requireWritable acc ProgramError.invalidAccountData s with
-  | err _ _ => rw [hw] at h; cases h
-  | ok _ s1 =>
-    rw [hw] at h; dsimp only at h
-    rcases (requireWritable_ok_iff acc _ s s1).mp hw with ⟨rfl, hWrt⟩
-    cases he : Geppetto.AccountView.requireEmpty acc ProgramError.accountAlreadyInitialized s1 with
-    | err _ _ => rw [he] at h; cases h
-    | ok _ s2 =>
-      rw [he] at h; simp only [Pure.pure, SolanaM.pure] at h
-      cases h
-      rcases requireEmpty_ok acc _ s1 s' he with ⟨hLen, hLamp⟩
-      exact ⟨hWrt, hLen, hLamp, rfl⟩
+  cases hd : Geppetto.AccountView.requireNonDup acc ProgramError.invalidAccountData s with
+  | err _ _ => rw [hd] at h; cases h
+  | ok _ s0 =>
+    rw [hd] at h; dsimp only at h
+    have hs0 : s0 = s := requireNonDup_pure acc _ s () s0 hd
+    rw [hs0] at h
+    cases hw : Geppetto.AccountView.requireWritable acc ProgramError.invalidAccountData s with
+    | err _ _ => rw [hw] at h; cases h
+    | ok _ s1 =>
+      rw [hw] at h; dsimp only at h
+      rcases (requireWritable_ok_iff acc _ s s1).mp hw with ⟨rfl, hWrt⟩
+      cases he : Geppetto.AccountView.requireEmpty acc ProgramError.accountAlreadyInitialized s1 with
+      | err _ _ => rw [he] at h; cases h
+      | ok _ s2 =>
+        rw [he] at h; simp only [Pure.pure, SolanaM.pure] at h
+        cases h
+        rcases requireEmpty_ok acc _ s1 s' he with ⟨hLen, hLamp⟩
+        exact ⟨hWrt, hLen, hLamp, rfl⟩
 
 theorem safe_checkOwned_ok (acc : LeanSVM.AccountView) (progId : Ptr) (space : UInt64)
     (v : Geppetto.Safe.OwnedView) (s s' : SvmState)
@@ -433,17 +471,23 @@ theorem safe_checkOwned_ok (acc : LeanSVM.AccountView) (progId : Ptr) (space : U
     s.readU64 (acc + ABI.accDataLenOffset) = space ∧ v.raw = acc := by
   unfold Geppetto.Safe.checkOwned at h
   dsimp only [Bind.bind, SolanaM.bind] at h
-  cases ho : Geppetto.AccountView.requireOwner acc progId ProgramError.illegalOwner s with
-  | err _ _ => rw [ho] at h; cases h
-  | ok _ s1 =>
-    rw [ho] at h; dsimp only at h
-    rcases (requireOwner_ok_iff acc progId _ s s1).mp ho with ⟨rfl, hOwn⟩
-    cases hl : Geppetto.AccountView.requireDataLen acc space ProgramError.accountDataTooSmall s1 with
-    | err _ _ => rw [hl] at h; cases h
-    | ok _ s2 =>
-      rw [hl] at h; simp only [Pure.pure, SolanaM.pure] at h
-      cases h
-      exact ⟨hOwn, (requireDataLen_ok_iff acc space _ s1 s').mp hl |>.2, rfl⟩
+  cases hd : Geppetto.AccountView.requireNonDup acc ProgramError.invalidAccountData s with
+  | err _ _ => rw [hd] at h; cases h
+  | ok _ s0 =>
+    rw [hd] at h; dsimp only at h
+    have hs0 : s0 = s := requireNonDup_pure acc _ s () s0 hd
+    rw [hs0] at h
+    cases ho : Geppetto.AccountView.requireOwner acc progId ProgramError.illegalOwner s with
+    | err _ _ => rw [ho] at h; cases h
+    | ok _ s1 =>
+      rw [ho] at h; dsimp only at h
+      rcases (requireOwner_ok_iff acc progId _ s s1).mp ho with ⟨rfl, hOwn⟩
+      cases hl : Geppetto.AccountView.requireDataLen acc space ProgramError.accountDataTooSmall s1 with
+      | err _ _ => rw [hl] at h; cases h
+      | ok _ s2 =>
+        rw [hl] at h; simp only [Pure.pure, SolanaM.pure] at h
+        cases h
+        exact ⟨hOwn, (requireDataLen_ok_iff acc space _ s1 s').mp hl |>.2, rfl⟩
 
 theorem safe_checkSystemProg_raw (acc : LeanSVM.AccountView)
     (v : Geppetto.Safe.SystemProgView) (s s' : SvmState)

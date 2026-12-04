@@ -74,6 +74,8 @@ open LeanSVM
 /-- Direct lamport transfer from `src` to `dst` (for program-owned `src` accounts).
     Checks `src` has at least `amount` lamports and avoids overflow on `dst`. -/
 @[noinline] def transferLamports (src dst : AccountView) (amount : UInt64) : SolanaM Unit := do
+  let same ← pubkeyEq (LeanSVM.AccountView.keyPtr src) (LeanSVM.AccountView.keyPtr dst)
+  SolanaM.require (!same) ProgramError.invalidAccountData
   let srcLam ← LeanSVM.AccountView.lamports src
   let dstLam ← LeanSVM.AccountView.lamports dst
   SolanaM.require (srcLam >= amount) ProgramError.insufficientFunds

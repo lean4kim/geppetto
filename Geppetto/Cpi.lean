@@ -10,8 +10,10 @@ namespace Geppetto.Cpi
 open LeanSVM
 open LeanSVM.CPI
 
-/-- Write a 2-seed `SolSignerSeedsC` (`[s0, [bump]]`) into a 48-byte `sbuf`
-    (`seedBuf:8 + seedsArr:32 + signersArr:16` = 56B, aligned 56). Returns `signersArr`. -/
+abbrev SIGNER_SEEDS_2_SIZE : UInt64 := 56
+
+/-- Write a 2-seed `SolSignerSeedsC` (`[s0, [bump]]`) into a 56-byte `sbuf`
+    (`seedBuf:8 + seedsArr:32 + signersArr:16` = 56B). Returns `signersArr`. -/
 @[inline] def writeSignerSeeds2 (sbuf : Ptr) (s0Ptr : Ptr) (s0Len : UInt64) (bump : UInt8) :
     SolanaM Ptr := do
   let seedsArr   := sbuf + 8

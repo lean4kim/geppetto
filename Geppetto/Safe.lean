@@ -60,20 +60,24 @@ structure OwnedView where
 
 @[inline] def checkSigner (acc : AccountView)
     (err : UInt64 := ProgramError.missingRequiredSignature) : SolanaM SignerView := do
+  Geppetto.AccountView.requireNonDup acc
   Geppetto.AccountView.requireSigner acc err
   return ⟨acc⟩
 
 @[inline] def checkWritable (acc : AccountView)
     (err : UInt64 := ProgramError.invalidAccountData) : SolanaM WritableView := do
+  Geppetto.AccountView.requireNonDup acc
   Geppetto.AccountView.requireWritable acc err
   return ⟨acc⟩
 
 @[inline] def checkMutSigner (acc : AccountView) : SolanaM MutSignerView := do
+  Geppetto.AccountView.requireNonDup acc
   Geppetto.AccountView.requireSigner acc
   Geppetto.AccountView.requireWritable acc
   return ⟨acc⟩
 
 @[inline] def checkEmpty (acc : AccountView) : SolanaM EmptyView := do
+  Geppetto.AccountView.requireNonDup acc
   Geppetto.AccountView.requireWritable acc
   Geppetto.AccountView.requireEmpty acc
   return ⟨acc⟩
@@ -91,6 +95,7 @@ structure OwnedView where
   return ⟨acc⟩
 
 @[inline] def checkOwned (acc : AccountView) (progId : Ptr) (space : UInt64) : SolanaM OwnedView := do
+  Geppetto.AccountView.requireNonDup acc
   Geppetto.AccountView.requireOwner acc progId
   Geppetto.AccountView.requireDataLen acc space
   return ⟨acc⟩

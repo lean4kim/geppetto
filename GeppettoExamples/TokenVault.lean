@@ -47,6 +47,7 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
     let vaultStateE ← Geppetto.Safe.checkEmpty vaultState
     let sysProgV    ← Geppetto.Safe.checkSystemProg sysProg
     let (unlockTs, off1) ← Geppetto.Slice.readU64 payloadPtr payloadLen 0
+    Geppetto.require ((unlockTs >>> 63) == 0) ProgramError.invalidInstructionData
     let (bump, _) ← Geppetto.Slice.readU8 payloadPtr payloadLen off1
     verifyVaultPda (LeanSVM.AccountView.keyPtr vaultStateE.raw) (LeanSVM.AccountView.keyPtr ownerV.raw) progId bump
     let sbuf ← stackAlloc 80
@@ -69,7 +70,7 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
     Geppetto.require ownerOk ProgramError.missingRequiredSignature
     let unlockTs ← LeanSVM.AccountView.readDataU64 vaultStateV.raw OFF_UNLOCK_TS
     let nowTs ← Geppetto.Sysvar.Clock.unixTimestamp
-    Geppetto.require (nowTs >= unlockTs) (ProgramError.custom 6001)
+    Geppetto.require ((nowTs >>> 63) == 0 && (unlockTs >>> 63) == 0 && nowTs >= unlockTs) (ProgramError.custom 6001)
     let bump ← LeanSVM.AccountView.readDataU8 vaultStateV.raw OFF_BUMP
     verifyVaultPda (LeanSVM.AccountView.keyPtr vaultStateV.raw) (LeanSVM.AccountView.keyPtr ownerS.raw) progId bump
     let (amount, _) ← Geppetto.Slice.readU64 payloadPtr payloadLen 0

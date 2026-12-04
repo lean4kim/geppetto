@@ -132,6 +132,7 @@ abbrev OFF_BUMP    : UInt64 := Pool.off_bump
   let resB ← Geppetto.Token.accountAmount vaultB
   let lpSupply ← Geppetto.Token.mintSupply lpMint
   let lpToMint : UInt64 ← if lpSupply == 0 then do
+    Geppetto.require (resA == 0 && resB == 0) ProgramError.invalidAccountData
     let prod ← Geppetto.Math.checkedMul64 amountA amountB
     pure (Geppetto.Math.isqrt64 prod)
   else do
@@ -231,7 +232,7 @@ abbrev OFF_BUMP    : UInt64 := Pool.off_bump
   Geppetto.require (lpSupply > 0 && lpAmount <= lpSupply) ProgramError.invalidInstructionData
   let amountA ← Geppetto.Math.mulDiv64 lpAmount resA lpSupply
   let amountB ← Geppetto.Math.mulDiv64 lpAmount resB lpSupply
-  Geppetto.require (amountA >= minA && amountB >= minB) (ProgramError.custom 6004)
+  Geppetto.require ((amountA > 0 || amountB > 0) && amountA >= minA && amountB >= minB) (ProgramError.custom 6004)
   Geppetto.Safe.tokenBurn tokProgV userLpW lpMintW userS lpAmount
   let bump ← LeanSVM.AccountView.readDataU8 pool OFF_BUMP
   let sbuf ← stackAlloc 96

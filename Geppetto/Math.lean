@@ -657,4 +657,27 @@ theorem checkedDiv64_spec (a b res : UInt64) (s s' : SvmState)
   · have hf : decide (b > 0) = false := decide_eq_false hpos
     rw [hf] at h; simp [SolanaM.fail] at h
 
+def isqrt128Loop (bit ans hi lo : UInt64) : UInt64 :=
+  if bit == 0 then ans
+  else
+    let cand := ans ||| bit
+    let (pHi, pLo) := mul128 cand cand
+    let nextAns := if pHi < hi || (pHi == hi && pLo <= lo) then cand else ans
+    isqrt128Loop (bit >>> 1) nextAns hi lo
+termination_by bit.toNat
+decreasing_by
+  have hpos : 0 < bit.toNat := Nat.pos_of_ne_zero fun h0 => by
+    have : bit = 0 := by
+      cases bit with | ofBitVec bv => congr 1; exact BitVec.eq_of_toNat_eq (by simpa using h0)
+    simp_all
+  rw [UInt64.toNat_shiftRight]
+  have h1 : UInt64.toNat 1 % 64 = 1 := rfl
+  rw [h1, Nat.shiftRight_eq_div_pow]
+  exact Nat.div_lt_self hpos (by decide)
+
+/-- Exact 128-bit integer square root `floor(sqrt(hi * 2^64 + lo))` (always fits in `UInt64`). -/
+@[noinline] def isqrt128 (hi lo : UInt64) : UInt64 :=
+  if hi == 0 then isqrt64 lo
+  else isqrt128Loop ((1 : UInt64) <<< 63) 0 hi lo
+
 end Geppetto.Math

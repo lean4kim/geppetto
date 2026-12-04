@@ -102,6 +102,7 @@ abbrev MINT_LEN          : UInt64 := 82
 /-- `TokenInstruction::Transfer` (opcode 3) signed by `authority` (or PDA if `signersPtr != 0`). -/
 @[noinline] def transferExec (tokProg source dest authority : AccountView)
     (amount : UInt64) (signersPtr signersLen : UInt64) : SolanaM Unit := do
+  checkProgramOr2022 tokProg
   -- 40B ix + 48B metas + 168B infos + 9B data = 265 -> 272B
   let buf ← stackAlloc 272
   let metas := buf + 40
@@ -131,6 +132,7 @@ abbrev MINT_LEN          : UInt64 := 82
 /-- `TokenInstruction::TransferChecked` (opcode 12) signed by a PDA (`signersPtr`, `signersLen`). -/
 @[noinline] def transferCheckedSigned (tokProg source mint dest pdaAuthority : AccountView)
     (amount : UInt64) (decimals : UInt8) (signersPtr signersLen : UInt64) : SolanaM Unit := do
+  checkProgramOr2022 tokProg
   let buf ← stackAlloc 344
   let metas := buf + 40
   let infos := buf + 104
@@ -152,6 +154,7 @@ abbrev MINT_LEN          : UInt64 := 82
 /-- `TokenInstruction::CloseAccount` (opcode 9) signed by `authority` (or PDA if `signersPtr != 0`). -/
 @[noinline] def closeAccountExec (tokProg account dest authority : AccountView)
     (signersPtr signersLen : UInt64) : SolanaM Unit := do
+  checkProgramOr2022 tokProg
   -- 40B ix + 48B metas + 168B infos + 1B data = 257 -> 264B
   let buf ← stackAlloc 264
   let metas := buf + 40
@@ -175,6 +178,7 @@ abbrev MINT_LEN          : UInt64 := 82
 /-- `TokenInstruction::MintTo` (opcode 7) signed by `mintAuthority` (or PDA if `signersPtr != 0`). -/
 @[noinline] def mintToExec (tokProg mint dest mintAuthority : AccountView)
     (amount : UInt64) (signersPtr signersLen : UInt64) : SolanaM Unit := do
+  checkProgramOr2022 tokProg
   let buf ← stackAlloc 272
   let metas := buf + 40
   let infos := buf + 88
@@ -202,6 +206,7 @@ abbrev MINT_LEN          : UInt64 := 82
 /-- `TokenInstruction::Approve` (opcode 4) signed by `owner`. -/
 @[noinline] def approve (tokProg source delegate owner : AccountView) (amount : UInt64) :
     SolanaM Unit := do
+  checkProgramOr2022 tokProg
   let buf ← stackAlloc 272
   let metas := buf + 40
   let infos := buf + 88
@@ -219,6 +224,7 @@ abbrev MINT_LEN          : UInt64 := 82
 
 /-- `TokenInstruction::Revoke` (opcode 5) signed by `owner`. -/
 @[noinline] def revoke (tokProg source owner : AccountView) : SolanaM Unit := do
+  checkProgramOr2022 tokProg
   let buf ← stackAlloc 200
   let metas := buf + 40
   let infos := buf + 72

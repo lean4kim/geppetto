@@ -21,12 +21,14 @@ open LeanSVM.CPI
 
 /-- `SystemProgram::Transfer` (opcode 2) signed by transaction signer `fromAcc`. -/
 @[inline] def transfer (sysProg fromAcc toAcc : AccountView) (lamports : UInt64) :
-    SolanaM Unit :=
+    SolanaM Unit := do
+  checkProgram sysProg
   LeanSVM.CPI.systemTransfer sysProg fromAcc toAcc lamports
 
 /-- `SystemProgram::Transfer` (opcode 2) signed by a PDA (`signersPtr`, `signersLen`). -/
 @[noinline] def transferSigned (sysProg fromPda toAcc : AccountView) (lamports : UInt64)
     (signersPtr signersLen : UInt64) : SolanaM Unit := do
+  checkProgram sysProg
   let buf ← stackAlloc 200
   let metas := buf + 40
   let infos := buf + 72
@@ -43,6 +45,7 @@ open LeanSVM.CPI
 /-- `SystemProgram::CreateAccount` (opcode 0) for a fresh keypair signer `newAcc`. -/
 @[noinline] def createAccount (sysProg payer newAcc : AccountView)
     (lamports space : UInt64) (ownerProgIdPtr : Ptr) : SolanaM Unit := do
+  checkProgram sysProg
   -- 40B ix + 32B metas + 112B infos + 52B data = 236 -> 240B
   let buf ← stackAlloc 240
   let metas := buf + 40
@@ -63,6 +66,7 @@ open LeanSVM.CPI
 @[noinline] def createAccountSigned (sysProg payer newAcc : AccountView)
     (lamports space : UInt64) (ownerProgIdPtr : Ptr)
     (signersPtr signersLen : UInt64) : SolanaM Unit := do
+  checkProgram sysProg
   -- 40B ix + 32B metas + 112B infos + 52B data = 236 -> 240B
   let buf ← stackAlloc 240
   let metas := buf + 40
@@ -83,6 +87,7 @@ open LeanSVM.CPI
 @[noinline] def createPdaAccount (sysProg payer pdaAcc : AccountView)
     (ownerProgIdPtr : Ptr) (space : UInt64)
     (signersPtr signersLen : UInt64) : SolanaM Unit := do
+  checkProgram sysProg
   let curLam ← LeanSVM.AccountView.lamports pdaAcc
   let minRent := rentExemptMinimum space
   if curLam < minRent then
