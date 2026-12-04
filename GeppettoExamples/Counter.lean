@@ -1,13 +1,6 @@
 /-
-  Examples.Counter
-  Mirrors `solana-foundation/program-examples/basics/counter/pinocchio`:
-  Zero-copy Counter account layout (40 bytes):
-    [0..8)   count     : UInt64 (LE)
-    [8..40)  authority : Pubkey (32B)
-  Instructions:
-    tag 0 : Initialize(initialCount : UInt64) — accounts: [counter (W), authority (S)]
-    tag 1 : Increment                         — accounts: [counter (W), authority (S)]
-    tag 2 : Decrement                         — accounts: [counter (W), authority (S)]
+  GeppettoExamples.Counter
+  Mirrors `solana-foundation/program-examples/basics/counter/pinocchio` using `account_struct`.
 -/
 import Geppetto
 
@@ -16,56 +9,57 @@ namespace GeppettoExamples.Counter
 open LeanSVM
 open Geppetto
 
-abbrev COUNTER_SIZE : UInt64 := 40
-abbrev OFF_COUNT     : UInt64 := 0
-abbrev OFF_AUTHORITY : UInt64 := 8
+account_struct CounterState where
+  count     : u64
+  authority : pubkey
+
+abbrev COUNTER_SIZE  : UInt64 := CounterState.SIZE
+abbrev OFF_COUNT     : UInt64 := CounterState.off_count
+abbrev OFF_AUTHORITY : UInt64 := CounterState.off_authority
 
 abbrev IX_INIT : UInt8 := 0
 abbrev IX_INC  : UInt8 := 1
 abbrev IX_DEC  : UInt8 := 2
 
 @[inline] def readCount (acc : LeanSVM.AccountView) : SolanaM UInt64 :=
-  LeanSVM.AccountView.readDataU64 acc OFF_COUNT
+  CounterState.read_count acc
 
 @[inline] def writeCount (acc : LeanSVM.AccountView) (v : UInt64) : SolanaM Unit :=
-  LeanSVM.AccountView.writeDataU64 acc OFF_COUNT v
+  CounterState.write_count acc v
 
 @[noinline] def handleInit (counter authority : LeanSVM.AccountView) (progId : Ptr)
     (payloadPtr payloadLen : UInt64) : SolanaM Unit := do
   Geppetto.AccountView.requireWritable counter
   Geppetto.AccountView.requireOwner counter progId
-  Geppetto.AccountView.requireDataLen counter COUNTER_SIZE
+  Geppetto.AccountView.requireDataLen counter CounterState.SIZE
   Geppetto.AccountView.requireSigner authority
   let (initialCount, _) ← Geppetto.Slice.readU64 payloadPtr payloadLen 0
-  writeCount counter initialCount
-  pubkeyCopy (LeanSVM.AccountView.dataPtr counter + OFF_AUTHORITY)
-    (LeanSVM.AccountView.keyPtr authority)
+  CounterState.write_count counter initialCount
+  CounterState.write_authority counter (LeanSVM.AccountView.keyPtr authority)
 
 @[inline] def handleInc (counter authority : LeanSVM.AccountView) (progId : Ptr) :
     SolanaM Unit := do
   Geppetto.AccountView.requireWritable counter
   Geppetto.AccountView.requireOwner counter progId
-  Geppetto.AccountView.requireDataLen counter COUNTER_SIZE
+  Geppetto.AccountView.requireDataLen counter CounterState.SIZE
   Geppetto.AccountView.requireSigner authority
-  let authOk ← pubkeyEq (LeanSVM.AccountView.dataPtr counter + OFF_AUTHORITY)
-    (LeanSVM.AccountView.keyPtr authority)
+  let authOk ← pubkeyEq (CounterState.ptr_authority counter) (LeanSVM.AccountView.keyPtr authority)
   Geppetto.require authOk ProgramError.missingRequiredSignature
-  let cur ← readCount counter
+  let cur ← CounterState.read_count counter
   let next ← checkedAdd64 cur 1
-  writeCount counter next
+  CounterState.write_count counter next
 
 @[inline] def handleDec (counter authority : LeanSVM.AccountView) (progId : Ptr) :
     SolanaM Unit := do
   Geppetto.AccountView.requireWritable counter
   Geppetto.AccountView.requireOwner counter progId
-  Geppetto.AccountView.requireDataLen counter COUNTER_SIZE
+  Geppetto.AccountView.requireDataLen counter CounterState.SIZE
   Geppetto.AccountView.requireSigner authority
-  let authOk ← pubkeyEq (LeanSVM.AccountView.dataPtr counter + OFF_AUTHORITY)
-    (LeanSVM.AccountView.keyPtr authority)
+  let authOk ← pubkeyEq (CounterState.ptr_authority counter) (LeanSVM.AccountView.keyPtr authority)
   Geppetto.require authOk ProgramError.missingRequiredSignature
-  let cur ← readCount counter
+  let cur ← CounterState.read_count counter
   Geppetto.require (cur > 0) ProgramError.arithmeticOverflow
-  writeCount counter (cur - 1)
+  CounterState.write_count counter (cur - 1)
 
 def entrypoint (input : Ptr) : SolanaM Unit := do
   let (counter, authority, ix, progId) ←

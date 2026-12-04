@@ -1,7 +1,7 @@
 /-
   GeppettoExamples.AnchorCounter
-  Optional Anchor-flavor Counter using `anchor_init_ctx` and `anchor_update_ctx` macros,
-  which auto-generate account validation, JSON IDL account metadata, AND formal proofs.
+  Optional Anchor-flavor Counter using `account_struct` and `anchor_accounts` macros,
+  which auto-generate zero-copy accessors, account validation, JSON IDL metadata, AND formal proofs.
 -/
 import Geppetto
 import Geppetto.Anchor
@@ -12,24 +12,28 @@ open LeanSVM
 open Geppetto
 open Geppetto.Anchor.Idl
 
-abbrev ACCOUNT_DISC : UInt64 := 0x434f554e54455231 -- "COUNTER1"
-abbrev COUNTER_SIZE : UInt64 := 48
-abbrev OFF_COUNT    : UInt64 := 8
-abbrev OFF_AUTH     : UInt64 := 16
+account_struct Counter (@disc 0x434f554e54455231) where
+  count     : u64
+  authority : pubkey
+
+abbrev ACCOUNT_DISC : UInt64 := Counter.DISC
+abbrev COUNTER_SIZE : UInt64 := Counter.SIZE
+abbrev OFF_COUNT    : UInt64 := Counter.off_count
+abbrev OFF_AUTH     : UInt64 := Counter.off_authority
 
 abbrev IX_INIT : UInt64 := 0x0100000000000001
 abbrev IX_INC  : UInt64 := 0x0100000000000002
 abbrev IX_DEC  : UInt64 := 0x0100000000000003
 
 anchor_accounts InitCounter (progId) where
-  counter   : [@mut, @owner, @size COUNTER_SIZE]
+  counter   : [@mut, @owner, @size Counter.SIZE]
   authority : [@signer]
 
 anchor_accounts UpdateCounter (progId) where
-  counter   : [@mut, @owner, @size COUNTER_SIZE, @disc ACCOUNT_DISC]
-  authority : [@signer, @has_one counter OFF_AUTH]
+  counter   : [@mut, @owner, @size Counter.SIZE, @disc Counter.DISC]
+  authority : [@signer, @has_one counter Counter.off_authority]
 
-/-- Anchor-compatible JSON IDL definition using macro-generated `idlAccounts`. -/
+/-- Anchor-compatible JSON IDL definition using macro-generated `idlAccounts` and `Counter.idlAccount`. -/
 def idlSpec : IdlSpec :=
   { address := "11111111111111111111111111111111"
     name := "anchor_counter"
@@ -46,34 +50,29 @@ def idlSpec : IdlSpec :=
           discriminator := u64ToDiscBytes IX_DEC
           accounts := UpdateCounter.idlAccounts
           args := [] } ]
-    accounts :=
-      [ { name := "Counter"
-          discriminator := u64ToDiscBytes ACCOUNT_DISC
-          fields :=
-            [ { name := "count", ty := .u64 },
-              { name := "authority", ty := .pubkey } ] } ] }
+    accounts := [Counter.idlAccount] }
 
 @[noinline] def initCounter (counter authority : LeanSVM.AccountView) (progId : Ptr)
     (payloadPtr payloadLen : UInt64) : SolanaM Unit := do
   InitCounter.validate counter authority progId
   let (initialCount, _) ← Geppetto.Slice.readU64 payloadPtr payloadLen 0
-  Geppetto.Anchor.writeDiscriminator counter ACCOUNT_DISC
-  LeanSVM.AccountView.writeDataU64 counter OFF_COUNT initialCount
-  pubkeyCopy (LeanSVM.AccountView.dataPtr counter + OFF_AUTH) (LeanSVM.AccountView.keyPtr authority)
+  Geppetto.Anchor.writeDiscriminator counter Counter.DISC
+  Counter.write_count counter initialCount
+  Counter.write_authority counter (LeanSVM.AccountView.keyPtr authority)
 
 @[noinline] def increment (counter authority : LeanSVM.AccountView) (progId : Ptr) :
     SolanaM Unit := do
   UpdateCounter.validate counter authority progId
-  let cur ← LeanSVM.AccountView.readDataU64 counter OFF_COUNT
+  let cur ← Counter.read_count counter
   let next ← checkedAdd64 cur 1
-  LeanSVM.AccountView.writeDataU64 counter OFF_COUNT next
+  Counter.write_count counter next
 
 @[noinline] def decrement (counter authority : LeanSVM.AccountView) (progId : Ptr) :
     SolanaM Unit := do
   UpdateCounter.validate counter authority progId
-  let cur ← LeanSVM.AccountView.readDataU64 counter OFF_COUNT
+  let cur ← Counter.read_count counter
   Geppetto.require (cur > 0) ProgramError.arithmeticOverflow
-  LeanSVM.AccountView.writeDataU64 counter OFF_COUNT (cur - 1)
+  Counter.write_count counter (cur - 1)
 
 def entrypoint (input : Ptr) : SolanaM Unit := do
   let (counter, authority, ix, progId) ←

@@ -12,6 +12,7 @@ import Geppetto.Token
 import Geppetto.Ata
 import Geppetto.Verify
 import Geppetto.Anchor
+import Geppetto.Layout
 
 namespace Geppetto
 

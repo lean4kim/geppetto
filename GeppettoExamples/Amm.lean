@@ -13,15 +13,21 @@ namespace GeppettoExamples.Amm
 open LeanSVM
 open Geppetto
 
-def POOL_DISC : UInt64 := 0x4c4f4f504d4d4101 -- "\x01AMMPOOL"
-def POOL_SIZE : UInt64 := 120
+account_struct Pool (@disc 0x4c4f4f504d4d4101) where
+  mint_a  : pubkey
+  mint_b  : pubkey
+  lp_mint : pubkey
+  fee_bps : u64
+  bump    : u8
 
-def OFF_DISC    : UInt64 := 0
-def OFF_MINT_A  : UInt64 := 8
-def OFF_MINT_B  : UInt64 := 40
-def OFF_LP_MINT : UInt64 := 72
-def OFF_FEE_BPS : UInt64 := 104
-def OFF_BUMP    : UInt64 := 112
+abbrev POOL_DISC   : UInt64 := Pool.DISC
+abbrev POOL_SIZE   : UInt64 := Pool.SIZE
+abbrev OFF_DISC    : UInt64 := Pool.off_disc
+abbrev OFF_MINT_A  : UInt64 := Pool.off_mint_a
+abbrev OFF_MINT_B  : UInt64 := Pool.off_mint_b
+abbrev OFF_LP_MINT : UInt64 := Pool.off_lp_mint
+abbrev OFF_FEE_BPS : UInt64 := Pool.off_fee_bps
+abbrev OFF_BUMP    : UInt64 := Pool.off_bump
 
 /-- Write `"pool"` (4 bytes) at `ptr`. -/
 @[inline] def writePoolTag (ptr : Ptr) : SolanaM Unit :=
