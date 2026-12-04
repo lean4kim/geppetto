@@ -8,6 +8,7 @@ import GeppettoExamples.Counter
 import GeppettoExamples.Escrow
 import GeppettoExamples.AnchorCounter
 import GeppettoExamples.TokenVault
+import GeppettoExamples.Amm
 
 namespace GeppettoExamples.Proofs
 
@@ -250,5 +251,132 @@ theorem escrow_make_requires_nonzero_and_empty (input : Ptr) (payloadPtr payload
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hnz
   have he := ‹s1.readU64 (escrow + ABI.accDataLenOffset) = 0 ∧ s1.readU64 (escrow + ABI.accLamportsOffset) = 0›
   exact ⟨by assumption, he.1, he.2, hnz.1, hnz.2⟩
+
+
+/-- Exact post-state transition for `Counter.handleInc`:
+    if `handleInc` succeeds, the resulting `SvmState` equals `s` with ONLY `counter[0..8)`
+    incremented by `+1` (and no 64-bit overflow occurred). -/
+theorem counter_handleInc_post_state (counter authority : LeanSVM.AccountView) (progId : Ptr)
+    (s s' : SvmState)
+    (h : GeppettoExamples.Counter.handleInc counter authority progId s = .ok () s') :
+    let cur := s.readU64 (counter + (ABI.accDataOffset + GeppettoExamples.Counter.OFF_COUNT))
+    cur.toNat + 1 < 2 ^ 64 ∧
+      s' = s.writeU64 (counter + (ABI.accDataOffset + GeppettoExamples.Counter.OFF_COUNT)) (cur + 1) := by
+  unfold GeppettoExamples.Counter.handleInc at h
+  solana_vc h
+  cases hpe : pubkeyEq (LeanSVM.AccountView.dataPtr counter + GeppettoExamples.Counter.OFF_AUTHORITY)
+      (LeanSVM.AccountView.keyPtr authority) s with
+  | err _ _ =>
+    change SolanaM.bind (pubkeyEq _ _) _ s = _ at h
+    unfold SolanaM.bind at h; rw [hpe] at h; cases h
+  | ok okAuth sp =>
+    solana_bind h with hpe
+    have hspec := (LeanSVM.Verify.pubkeyEq_ok_iff _ _ okAuth s sp).mp hpe
+    rw [hspec.2] at h
+    solana_vc h
+    cases okAuth
+    · cases ‹false = true›
+    · solana_vc h
+      unfold GeppettoExamples.Counter.CounterState.read_count GeppettoExamples.Counter.CounterState.write_count at h
+      have hr : LeanSVM.AccountView.readDataU64 counter GeppettoExamples.Counter.OFF_COUNT s =
+          .ok (s.readU64 (counter + (ABI.accDataOffset + GeppettoExamples.Counter.OFF_COUNT))) s :=
+        (Geppetto.Verify.readDataU64_ok_iff _ _ _ _ _).mpr ⟨rfl, rfl⟩
+      solana_bind h with hr
+      cases hadd : checkedAdd64 (s.readU64 (counter + (ABI.accDataOffset + GeppettoExamples.Counter.OFF_COUNT))) 1 s with
+      | err _ _ =>
+        change SolanaM.bind (checkedAdd64 _ _) _ s = _ at h
+        unfold SolanaM.bind at h; rw [hadd] at h; cases h
+      | ok next sadd =>
+        solana_bind h with hadd
+        have haspec := (LeanSVM.Verify.checkedAdd64_ok_iff _ _ next s sadd).mp hadd
+        rw [haspec.2.2.2] at h
+        have hw := (Geppetto.Verify.writeDataU64_ok_iff _ _ next () s s').mp h
+        refine ⟨by simpa using haspec.1, ?_⟩
+        rw [hw, haspec.2.1]
+
+/-- `Amm.handleSwap` security invariant: only succeeds if `user` signed, `pool` is owned by `progId`
+    with exact length `Pool.SIZE`, `amountIn > 0`, and both pool reserves are positive. -/
+theorem amm_handleSwap_security (input : Ptr) (payloadPtr payloadLen : UInt64) (progId : Ptr)
+    (s s1 : SvmState) (s' : SvmState)
+    (numAccs : UInt64)
+    (user pool mintA mintB vaultA vaultB userAtaA userAtaB tokProg : Ptr)
+    (disc : UInt64) (okA okB : Bool)
+    (amountIn off1 minOut off2 off3 : UInt64) (aToB : UInt8)
+    (resA resB : UInt64)
+    (hNum : Input.numAccounts input s = .ok numAccs s1)
+    (h1 : LeanSVM.AccountView.nextCursor (Input.firstAccount input) s1 = .ok pool s1)
+    (h2 : LeanSVM.AccountView.nextCursor pool s1 = .ok mintA s1)
+    (h3 : LeanSVM.AccountView.nextCursor mintA s1 = .ok mintB s1)
+    (h4 : LeanSVM.AccountView.nextCursor mintB s1 = .ok vaultA s1)
+    (h5 : LeanSVM.AccountView.nextCursor vaultA s1 = .ok vaultB s1)
+    (h6 : LeanSVM.AccountView.nextCursor vaultB s1 = .ok userAtaA s1)
+    (h7 : LeanSVM.AccountView.nextCursor userAtaA s1 = .ok userAtaB s1)
+    (h8 : LeanSVM.AccountView.nextCursor userAtaB s1 = .ok tokProg s1)
+    (hUser : user = Input.firstAccount input)
+    (hNd0 : Geppetto.AccountView.requireNonDup user Geppetto.ProgramError.invalidAccountData s1 = .ok () s1)
+    (hNd1 : Geppetto.AccountView.requireNonDup pool Geppetto.ProgramError.invalidAccountData s1 = .ok () s1)
+    (hNd2 : Geppetto.AccountView.requireNonDup mintA Geppetto.ProgramError.invalidAccountData s1 = .ok () s1)
+    (hNd3 : Geppetto.AccountView.requireNonDup mintB Geppetto.ProgramError.invalidAccountData s1 = .ok () s1)
+    (hNd4 : Geppetto.AccountView.requireNonDup vaultA Geppetto.ProgramError.invalidAccountData s1 = .ok () s1)
+    (hNd5 : Geppetto.AccountView.requireNonDup vaultB Geppetto.ProgramError.invalidAccountData s1 = .ok () s1)
+    (hNd6 : Geppetto.AccountView.requireNonDup userAtaA Geppetto.ProgramError.invalidAccountData s1 = .ok () s1)
+    (hNd7 : Geppetto.AccountView.requireNonDup userAtaB Geppetto.ProgramError.invalidAccountData s1 = .ok () s1)
+    (hNd8 : Geppetto.AccountView.requireNonDup tokProg Geppetto.ProgramError.invalidAccountData s1 = .ok () s1)
+    (hDisc : LeanSVM.AccountView.readDataU64 pool GeppettoExamples.Amm.OFF_DISC s1 = .ok disc s1)
+    (hOkA : pubkeyEq (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_MINT_A) (LeanSVM.AccountView.keyPtr mintA) s1 = .ok okA s1)
+    (hOkB : pubkeyEq (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_MINT_B) (LeanSVM.AccountView.keyPtr mintB) s1 = .ok okB s1)
+    (hr1 : Geppetto.Slice.readU64 payloadPtr payloadLen 0 Geppetto.ProgramError.invalidInstructionData s1 = .ok (amountIn, off1) s1)
+    (hr2 : Geppetto.Slice.readU64 payloadPtr payloadLen off1 Geppetto.ProgramError.invalidInstructionData s1 = .ok (minOut, off2) s1)
+    (hr3 : Geppetto.Slice.readU8 payloadPtr payloadLen off2 Geppetto.ProgramError.invalidInstructionData s1 = .ok (aToB, off3) s1)
+    (hResA : Geppetto.Token.accountAmount vaultA s1 = .ok resA s1)
+    (hResB : Geppetto.Token.accountAmount vaultB s1 = .ok resB s1)
+    (h : GeppettoExamples.Amm.handleSwap input payloadPtr payloadLen progId s = .ok () s') :
+    s1.readU8 (user + ABI.accIsSignerOffset) ≠ 0 ∧
+      readPubkey s1 (pool + ABI.accOwnerOffset) = readPubkey s1 progId ∧
+      s1.readU64 (pool + ABI.accDataLenOffset) = GeppettoExamples.Amm.POOL_SIZE ∧
+      disc = GeppettoExamples.Amm.POOL_DISC ∧
+      amountIn > 0 ∧ resA > 0 ∧ resB > 0 := by
+  subst hUser
+  unfold GeppettoExamples.Amm.handleSwap at h
+  solana_bind h with hNum
+  solana_vc h
+  solana_bind h with h1
+  solana_bind h with h2
+  solana_bind h with h3
+  solana_bind h with h4
+  solana_bind h with h5
+  solana_bind h with h6
+  solana_bind h with h7
+  solana_bind h with h8
+  solana_bind h with hNd0
+  solana_bind h with hNd1
+  solana_bind h with hNd2
+  solana_bind h with hNd3
+  solana_bind h with hNd4
+  solana_bind h with hNd5
+  solana_bind h with hNd6
+  solana_bind h with hNd7
+  solana_bind h with hNd8
+  solana_vc h
+  solana_bind h with hDisc
+  solana_vc h
+  solana_bind h with hOkA
+  solana_vc h
+  solana_bind h with hOkB
+  solana_vc h
+  solana_bind h with hr1
+  solana_bind h with hr2
+  solana_bind h with hr3
+  solana_vc h
+  solana_bind h with hResA
+  solana_bind h with hResB
+  solana_vc h
+  have hdeq : disc = GeppettoExamples.Amm.POOL_DISC := by
+    simpa using ‹(disc == GeppettoExamples.Amm.POOL_DISC) = true›
+  have hain : amountIn > 0 := by
+    simpa using ‹decide (amountIn > 0) = true›
+  have hres := ‹(decide (resA > 0) && decide (resB > 0)) = true›
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hres
+  exact ⟨by assumption, by assumption, by assumption, hdeq, hain, hres.1, hres.2⟩
 
 end GeppettoExamples.Proofs

@@ -29,3 +29,6 @@ import GeppettoExamples.Proofs
 #print axioms Geppetto.Math.checkedMul64_spec
 #print axioms Geppetto.Math.amm_fee_le_input
 #print axioms Geppetto.Math.amm_swap_preserves_k
+#print axioms Geppetto.Math.mulDiv64_pure
+#print axioms GeppettoExamples.Proofs.counter_handleInc_post_state
+#print axioms GeppettoExamples.Proofs.amm_handleSwap_security

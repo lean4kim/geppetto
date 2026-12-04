@@ -171,4 +171,15 @@ theorem amm_swap_preserves_k (resIn resOut amountIn amountInNet : Nat)
     Nat.mul_le_mul_right (resOut - amountOut) (Nat.add_le_add_left hNet resIn)
   omega
 
+
+/-- `mulDiv64` never mutates `SvmState`. -/
+theorem mulDiv64_pure (a b d : UInt64) : LeanSVM.Verify.PureM (mulDiv64 a b d) := by
+  unfold mulDiv64
+  apply LeanSVM.Verify.PureM.bind (LeanSVM.Verify.PureM.require _ _)
+  intro _
+  dsimp only
+  split
+  · exact LeanSVM.Verify.PureM.pure _
+  · exact LeanSVM.Verify.PureM.bind (LeanSVM.Verify.PureM.require _ _) (fun _ => LeanSVM.Verify.PureM.pure _)
+
 end Geppetto.Math

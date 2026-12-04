@@ -367,4 +367,17 @@ elab "solana_vc_step " h:ident : tactic => Lean.Elab.Tactic.withMainContext do
 macro "solana_vc " h:ident : tactic =>
   `(tactic| repeat solana_vc_step $h)
 
+
+theorem readDataU64_ok_iff (acc : LeanSVM.AccountView) (off v : UInt64) (s s' : SvmState) :
+    LeanSVM.AccountView.readDataU64 acc off s = .ok v s' ↔
+      v = s.readU64 (acc + (ABI.accDataOffset + off)) ∧ s' = s := by
+  unfold LeanSVM.AccountView.readDataU64 LeanSVM.rawLoadU64
+  exact ⟨fun h => by cases h; exact ⟨rfl, rfl⟩, fun ⟨hv, hs⟩ => by subst hv; subst hs; rfl⟩
+
+theorem writeDataU64_ok_iff (acc : LeanSVM.AccountView) (off v : UInt64) (u : Unit) (s s' : SvmState) :
+    LeanSVM.AccountView.writeDataU64 acc off v s = .ok u s' ↔
+      s' = s.writeU64 (acc + (ABI.accDataOffset + off)) v := by
+  unfold LeanSVM.AccountView.writeDataU64
+  exact LeanSVM.Verify.rawStoreU64_ok_iff _ v u s s'
+
 end Geppetto.Verify
