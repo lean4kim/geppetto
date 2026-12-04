@@ -24,3 +24,5 @@ import GeppettoExamples.Proofs
 #print axioms GeppettoExamples.Proofs.anchor_counter_increment_security
 #print axioms GeppettoExamples.AnchorCounter.InitCounter.validate_sound
 #print axioms GeppettoExamples.AnchorCounter.UpdateCounter.validate_sound
+#print axioms GeppettoExamples.Proofs.tokenVault_withdraw_requires_unlocked_and_owner
+#print axioms GeppettoExamples.Proofs.escrow_make_requires_nonzero_and_empty

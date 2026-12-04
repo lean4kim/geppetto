@@ -7,6 +7,7 @@ import Geppetto.Verify
 import GeppettoExamples.Counter
 import GeppettoExamples.Escrow
 import GeppettoExamples.AnchorCounter
+import GeppettoExamples.TokenVault
 
 namespace GeppettoExamples.Proofs
 
@@ -219,5 +220,130 @@ theorem anchor_counter_increment_security (counter authority : LeanSVM.AccountVi
     rcases (GeppettoExamples.AnchorCounter.UpdateCounter.validate_sound counter authority progId s sv hv)
       with ⟨hWrt, hOwn, hLen, hDisc, hSig, hAuth, _⟩
     exact ⟨hWrt, hOwn, hLen, hDisc, hSig, hAuth⟩
+
+
+/-! ### 4. TokenVault Timelock & Escrow Non-Zero Invariant Theorems -/
+
+/-- `TokenVault.entrypoint` on `tag = 1` (Withdraw) only succeeds if `owner` signed,
+    `vaultState` is owned by `progId` with length `41`, `owner` matches stored owner,
+    and `Clock.unixTimestamp >= unlockTs` (timelock cannot be bypassed). -/
+theorem tokenVault_withdraw_requires_unlocked_and_owner
+    (input : Ptr) (s s' : SvmState)
+    (numAccs : UInt64) (cursor ixPtr ixLen progId payloadPtr payloadLen : Ptr) (s1 s2 : SvmState)
+    (owner vaultState vaultAta destAta mint tokProg : Ptr) (ix : LeanSVM.ByteSlice) (pId : Ptr)
+    (s3 s4 : SvmState) (nowTs : UInt64)
+    (hHdr : Geppetto.Entrypoint.lazyHeader input s = .ok (numAccs, cursor, ixPtr, ixLen, progId) s1)
+    (hTag : Geppetto.Entrypoint.splitTag1 ixPtr ixLen s1 = .ok (1, payloadPtr, payloadLen) s2)
+    (hParse : Input.parseStrict6 input Geppetto.ProgramError.invalidAccountData s2 =
+      .ok (owner, vaultState, vaultAta, destAta, mint, tokProg, ix, pId) s3)
+    (hClk : Geppetto.Sysvar.Clock.unixTimestamp s3 = .ok nowTs s4)
+    (h : GeppettoExamples.TokenVault.entrypoint input s = .ok () s') :
+    s3.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧
+      readPubkey s3 (vaultState + ABI.accOwnerOffset) = readPubkey s3 progId ∧
+      s3.readU64 (vaultState + ABI.accDataLenOffset) = GeppettoExamples.TokenVault.VAULT_STATE_SIZE ∧
+      readPubkey s3 (LeanSVM.AccountView.dataPtr vaultState + GeppettoExamples.TokenVault.OFF_OWNER) =
+        readPubkey s3 (LeanSVM.AccountView.keyPtr owner) ∧
+      s3.readU64 (vaultState + (ABI.accDataOffset + GeppettoExamples.TokenVault.OFF_UNLOCK_TS)) ≤ nowTs := by
+  unfold GeppettoExamples.TokenVault.entrypoint at h
+  simp only [Bind.bind, SolanaM.bind] at h
+  rw [hHdr] at h; dsimp only at h
+  rw [hTag] at h; dsimp only at h
+  have h10 : ((1 : UInt8) == 0) = false := rfl
+  have h11 : ((1 : UInt8) == 1) = true := rfl
+  rw [h10, h11] at h
+  simp only [Bool.false_eq_true, ↓reduceIte] at h
+  dsimp only [bind, SolanaM.bind] at h
+  rw [hParse] at h; dsimp only at h
+  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireSigner_pure _ _)
+    (fun s _ hs => (Geppetto.Verify.requireSigner_ok_iff _ _ s _).mp hs |>.2) h with ⟨hSig, h⟩
+  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireOwner_pure _ _ _)
+    (fun s _ ho => (Geppetto.Verify.requireOwner_ok_iff _ _ _ s _).mp ho |>.2) h with ⟨hOwn, h⟩
+  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireDataLen_pure _ _ _)
+    (fun s _ hl => (Geppetto.Verify.requireDataLen_ok_iff _ _ _ s _).mp hl |>.2) h with ⟨hLen, h⟩
+  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireWritable_pure _ _)
+    (fun _ _ _ => True.intro) h with ⟨_, h⟩
+  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireWritable_pure _ _)
+    (fun _ _ _ => True.intro) h with ⟨_, h⟩
+  rcases Geppetto.Verify.seq_unit_ok (PureM.checkTokenOr2022Prog _)
+    (fun _ _ _ => True.intro) h with ⟨_, h⟩
+  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireMinDataLen_pure _ _ _)
+    (fun _ _ _ => True.intro) h with ⟨_, h⟩
+  cases hpe : pubkeyEq (LeanSVM.AccountView.dataPtr vaultState + GeppettoExamples.TokenVault.OFF_OWNER)
+      (LeanSVM.AccountView.keyPtr owner) s3 with
+  | err _ _ => rw [hpe] at h; cases h
+  | ok okOwner sh =>
+    rw [hpe] at h; dsimp only at h
+    have hspec := (LeanSVM.Verify.pubkeyEq_ok_iff _ _ okOwner s3 sh).mp hpe
+    rw [hspec.2] at h
+    cases okOwner
+    · unfold Geppetto.require SolanaM.require at h; simp [SolanaM.fail] at h
+    · unfold Geppetto.require SolanaM.require at h; simp [SolanaM.pure] at h
+      unfold LeanSVM.AccountView.readDataU64 LeanSVM.rawLoadU64 at h
+      dsimp only at h
+      rw [hClk] at h; dsimp only at h
+      by_cases hts : s3.readU64 (vaultState + (ABI.accDataOffset + GeppettoExamples.TokenVault.OFF_UNLOCK_TS)) ≤ nowTs
+      · exact ⟨hSig, hOwn, hLen, of_decide_eq_true (by simpa using hspec.1.symm), hts⟩
+      · simp [hts, SolanaM.fail] at h
+
+private theorem bind_eq_ok {α β : Type} {m : SolanaM α} {f : α → SolanaM β}
+    {s sa s' : SvmState} {a : α} {b : β}
+    (hm : m s = .ok a sa) (h : (m.bind f) s = .ok b s') : f a sa = .ok b s' := by
+  dsimp only [SolanaM.bind] at h; rw [hm] at h; exact h
+
+/-- `Escrow.handleMake` only succeeds if `maker` signed, `escrow` is empty (`data_len = 0, lamports = 0`),
+    and both `receive > 0` and `deposit > 0`. -/
+theorem escrow_make_requires_nonzero_and_empty (input : Ptr) (payloadPtr payloadLen : UInt64)
+    (progId : Ptr) (s s1 s' : SvmState)
+    (maker escrow mintA mintB makerAtaA vault sysProg tokProg : Ptr) (ix : LeanSVM.ByteSlice) (pId : Ptr)
+    (seed off1 receive off2 deposit off3 off4 : UInt64) (bump : UInt8)
+    (hParse : Input.parseStrict8 input Geppetto.ProgramError.invalidAccountData s =
+      .ok (maker, escrow, mintA, mintB, makerAtaA, vault, sysProg, tokProg, ix, pId) s1)
+    (hr1 : Geppetto.Slice.readU64 payloadPtr payloadLen 0 Geppetto.ProgramError.invalidInstructionData s1 = .ok (seed, off1) s1)
+    (hr2 : Geppetto.Slice.readU64 payloadPtr payloadLen off1 Geppetto.ProgramError.invalidInstructionData s1 = .ok (receive, off2) s1)
+    (hr3 : Geppetto.Slice.readU64 payloadPtr payloadLen off2 Geppetto.ProgramError.invalidInstructionData s1 = .ok (deposit, off3) s1)
+    (hr4 : Geppetto.Slice.readU8 payloadPtr payloadLen off3 Geppetto.ProgramError.invalidInstructionData s1 = .ok (bump, off4) s1)
+    (h : GeppettoExamples.Escrow.handleMake input payloadPtr payloadLen progId s = .ok () s') :
+    s1.readU8 (maker + ABI.accIsSignerOffset) ≠ 0 ∧
+      s1.readU64 (escrow + ABI.accDataLenOffset) = 0 ∧
+      s1.readU64 (escrow + ABI.accLamportsOffset) = 0 ∧
+      receive > 0 ∧ deposit > 0 := by
+  unfold GeppettoExamples.Escrow.handleMake at h
+  change (Input.parseStrict8 input Geppetto.ProgramError.invalidAccountData).bind _ s = .ok () s' at h
+  have h := bind_eq_ok hParse h
+  dsimp only at h
+  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireSigner_pure _ _)
+    (fun s _ hs => (Geppetto.Verify.requireSigner_ok_iff _ _ s _).mp hs |>.2) h with ⟨hSig, h⟩
+  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireWritable_pure _ _)
+    (fun _ _ _ => True.intro) h with ⟨_, h⟩
+  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireWritable_pure _ _)
+    (fun _ _ _ => True.intro) h with ⟨_, h⟩
+  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireEmpty_pure _ _)
+    (fun s _ he => Geppetto.Verify.requireEmpty_ok _ _ s _ he) h with ⟨heEmpty, h⟩
+  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireWritable_pure _ _)
+    (fun _ _ _ => True.intro) h with ⟨_, h⟩
+  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireWritable_pure _ _)
+    (fun _ _ _ => True.intro) h with ⟨_, h⟩
+  rcases Geppetto.Verify.seq_unit_ok (PureM.checkSystemProg _)
+    (fun _ _ _ => True.intro) h with ⟨_, h⟩
+  rcases Geppetto.Verify.seq_unit_ok (PureM.checkTokenOr2022Prog _)
+    (fun _ _ _ => True.intro) h with ⟨_, h⟩
+  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireMinDataLen_pure _ _ _)
+    (fun _ _ _ => True.intro) h with ⟨_, h⟩
+  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireMinDataLen_pure _ _ _)
+    (fun _ _ _ => True.intro) h with ⟨_, h⟩
+  have h := bind_eq_ok hr1 h
+  dsimp only at h
+  have h := bind_eq_ok hr2 h
+  dsimp only at h
+  have h := bind_eq_ok hr3 h
+  dsimp only at h
+  have h := bind_eq_ok hr4 h
+  dsimp only at h
+  by_cases hnz : (receive > 0 && deposit > 0) = true
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at hnz
+    exact ⟨hSig, heEmpty.1, heEmpty.2, hnz.1, hnz.2⟩
+  · unfold Geppetto.require SolanaM.require at h
+    rw [Bool.eq_false_iff.mpr hnz] at h
+    simp [Bind.bind, SolanaM.bind, SolanaM.fail] at h
 
 end GeppettoExamples.Proofs
