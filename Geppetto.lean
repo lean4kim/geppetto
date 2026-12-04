@@ -14,6 +14,7 @@ import Geppetto.Verify
 import Geppetto.Anchor
 import Geppetto.Layout
 import Geppetto.Math
+import Geppetto.Safe
 
 namespace Geppetto
 
