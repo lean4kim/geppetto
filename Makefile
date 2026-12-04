@@ -61,8 +61,8 @@ test: build
 proofs: check
 	$(LAKE) env lean scripts/Axioms.lean
 
-bench:
-	@echo "LiteSVM CU & binary size benchmarks will be wired in Phase 4"
+bench: build
+	cargo run --release --manifest-path tests/Cargo.toml --bin bench
 
 clean:
 	rm -rf build/
