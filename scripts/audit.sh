@@ -22,15 +22,22 @@ if grep -rnE '\b(sorry|admit|sysInvokeSignedC)\b' GeppettoExamples/; then
 fi
 echo "  PASS: 0 sorry/admit/raw sysInvokeSignedC in GeppettoExamples/."
 
-echo "[audit 3/3] Checking sBPF stack frame budget (< 3800 B) and ELF sanity..."
-for f in build/*.so; do
-  if [ -f "$f" ]; then
-    sz=$(wc -c < "$f")
-    if [ "$sz" -lt 64 ]; then
-      echo "FAIL: $f is suspiciously small ($sz B)"
-      exit 1
-    fi
+echo "[audit 3/3] Checking sBPF stack frame budget (< 3800 B) across key programs..."
+mkdir -p build
+for pair in \
+  "GeppettoExamples.Amm:GeppettoExamples.Amm.entrypoint:build/amm.so" \
+  "GeppettoExamples.Escrow:GeppettoExamples.Escrow.entrypoint:build/escrow.so" \
+  "GeppettoExamples.TokenVault:GeppettoExamples.TokenVault.entrypoint:build/token_vault.so" \
+  "GeppettoExamples.AnchorCounter:GeppettoExamples.AnchorCounter.entrypoint:build/anchor_counter.so" \
+  "GeppettoExamples.TokenTransfer:GeppettoExamples.TokenTransfer.entrypoint:build/token_transfer.so"
+do
+  IFS=':' read -r mod fn out <<< "$pair"
+  build_out="$("$LAKE" exe lean-svm build "$mod" "$fn" -o "$out" 2>&1)"
+  stack_bytes="$(echo "$build_out" | awk '/stack frame/ {print $4}')"
+  if [ -z "$stack_bytes" ] || [ "$stack_bytes" -ge 3800 ]; then
+    echo "FAIL: $mod stack frame ($stack_bytes B) exceeds 3800 B budget!"
+    exit 1
   fi
+  echo "  PASS: $mod stack frame = ${stack_bytes} B (< 3800 B)"
 done
-echo "  PASS: all built ELF .so binaries passed sanity checks."
 echo "ALL GEPPETTO AUDIT GATES PASSED."

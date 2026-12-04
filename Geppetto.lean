@@ -10,11 +10,11 @@ import Geppetto.Sysvar
 import Geppetto.System
 import Geppetto.Token
 import Geppetto.Ata
+import Geppetto.Safe
 import Geppetto.Verify
 import Geppetto.Anchor
 import Geppetto.Layout
 import Geppetto.Math
-import Geppetto.Safe
 
 namespace Geppetto
 

@@ -10,6 +10,7 @@ import LeanSVM.Verify
 import Geppetto.Error
 import Geppetto.Slice
 import Geppetto.AccountView
+import Geppetto.Safe
 import Geppetto.Entrypoint
 
 namespace Geppetto.Verify
@@ -298,6 +299,52 @@ theorem requireNonDup_pure (acc : LeanSVM.AccountView) (err : UInt64) :
   unfold Geppetto.AccountView.requireNonDup LeanSVM.AccountView.requireNonDup
   exact PureM.bind (PureM.rawLoadU8 _) (fun _ => PureM.require _ _)
 
+
+theorem safe_checkSigner_pure (acc : LeanSVM.AccountView) (err : UInt64) :
+    PureM (Geppetto.Safe.checkSigner acc err) := by
+  unfold Geppetto.Safe.checkSigner
+  exact PureM.bind (requireSigner_pure acc err) (fun _ => PureM.pure _)
+
+theorem safe_checkWritable_pure (acc : LeanSVM.AccountView) (err : UInt64) :
+    PureM (Geppetto.Safe.checkWritable acc err) := by
+  unfold Geppetto.Safe.checkWritable
+  exact PureM.bind (requireWritable_pure acc err) (fun _ => PureM.pure _)
+
+theorem safe_checkEmpty_pure (acc : LeanSVM.AccountView) :
+    PureM (Geppetto.Safe.checkEmpty acc) := by
+  unfold Geppetto.Safe.checkEmpty
+  exact PureM.bind (requireWritable_pure acc _) (fun _ => PureM.bind (requireEmpty_pure acc _) (fun _ => PureM.pure _))
+
+theorem safe_checkSystemProg_pure (acc : LeanSVM.AccountView) :
+    PureM (Geppetto.Safe.checkSystemProg acc) := by
+  unfold Geppetto.Safe.checkSystemProg
+  exact PureM.bind (LeanSVM.Verify.PureM.checkSystemProg acc) (fun _ => PureM.pure _)
+
+theorem safe_checkTokenOr2022Prog_pure (acc : LeanSVM.AccountView) :
+    PureM (Geppetto.Safe.checkTokenOr2022Prog acc) := by
+  unfold Geppetto.Safe.checkTokenOr2022Prog
+  exact PureM.bind (LeanSVM.Verify.PureM.checkTokenOr2022Prog acc) (fun _ => PureM.pure _)
+
+theorem safe_checkSigner_ok (acc : LeanSVM.AccountView) (err : UInt64)
+    (v : Geppetto.Safe.SignerView) (s s' : SvmState)
+    (h : Geppetto.Safe.checkSigner acc err s = .ok v s') :
+    s.readU8 (acc + ABI.accIsSignerOffset) ≠ 0 := by
+  unfold Geppetto.Safe.checkSigner at h
+  dsimp only [Bind.bind, SolanaM.bind] at h
+  cases hr : Geppetto.AccountView.requireSigner acc err s with
+  | err _ _ => rw [hr] at h; cases h
+  | ok _ sr => exact (requireSigner_ok_iff acc err s sr).mp hr |>.2
+
+theorem safe_checkWritable_ok (acc : LeanSVM.AccountView) (err : UInt64)
+    (v : Geppetto.Safe.WritableView) (s s' : SvmState)
+    (h : Geppetto.Safe.checkWritable acc err s = .ok v s') :
+    s.readU8 (acc + ABI.accIsWritableOffset) ≠ 0 := by
+  unfold Geppetto.Safe.checkWritable at h
+  dsimp only [Bind.bind, SolanaM.bind] at h
+  cases hr : Geppetto.AccountView.requireWritable acc err s with
+  | err _ _ => rw [hr] at h; cases h
+  | ok _ sr => exact (requireWritable_ok_iff acc err s sr).mp hr |>.2
+
 /-- Step past a single `SolanaM.bind` in O(1) without unfolding or traversing the continuation `f`. -/
 theorem bind_eq_ok {α β : Type} {m : SolanaM α} {f : α → SolanaM β}
     {s sa s' : SvmState} {a : α} {b : β}
@@ -379,6 +426,26 @@ elab "solana_vc_step " h:ident : tactic => Lean.Elab.Tactic.withMainContext do
   | some ``Geppetto.AccountView.requireNonDup =>
     Lean.Elab.Tactic.evalTactic (← `(tactic|
       rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireNonDup_pure _ _)
+        (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
+  | some ``Geppetto.Safe.checkSigner =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.safe_checkSigner_pure _ _)
+        (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
+  | some ``Geppetto.Safe.checkWritable =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.safe_checkWritable_pure _ _)
+        (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
+  | some ``Geppetto.Safe.checkEmpty =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.safe_checkEmpty_pure _)
+        (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
+  | some ``Geppetto.Safe.checkSystemProg =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.safe_checkSystemProg_pure _)
+        (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
+  | some ``Geppetto.Safe.checkTokenOr2022Prog =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.safe_checkTokenOr2022Prog_pure _)
         (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
   | _ => Lean.Meta.throwTacticEx `solana_vc_step (← Lean.Elab.Tactic.getMainGoal) m!"unrecognized step head: {head}"
 
