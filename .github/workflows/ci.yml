@@ -25,7 +25,7 @@ jobs:
           node-version: "22"
 
       - name: Typecheck & Axiom Audit (0 sorryAx)
-        run: make proofs
+        run: make audit
 
       - name: Export Anchor JSON IDL
         run: make idl

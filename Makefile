@@ -1,4 +1,4 @@
-.PHONY: check check-file build test test-one test-ts proofs bench idl example size new clean
+.PHONY: check check-file build test test-one test-ts proofs audit bench idl example size new clean
 
 ELAN_BIN := $(HOME)/.elan/bin
 LAKE := $(ELAN_BIN)/lake
@@ -83,6 +83,9 @@ test-ts: build/anchor_counter.so idl
 
 proofs: check
 	$(LAKE) env lean scripts/Axioms.lean
+
+audit: check
+	LAKE=$(LAKE) bash scripts/audit.sh
 
 bench: build
 	cargo run --release --manifest-path tests/Cargo.toml --bin bench
