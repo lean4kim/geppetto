@@ -15,30 +15,44 @@ if [ -f "$OUT" ]; then
   exit 1
 fi
 
-cat > "$OUT" <<EOF
+cat > "$OUT" <<LEAN_EOF
 /-
   GeppettoExamples.${NAME}
-  Zero-heap Pinocchio-style Solana program in Geppetto.
+  Zero-heap Solana program using Geppetto's account_struct, anchor_accounts, and anchor_dispatch.
 -/
 import Geppetto
+import Geppetto.Anchor
 
 namespace GeppettoExamples.${NAME}
 
 open LeanSVM
 open Geppetto
+open Geppetto.Anchor.Idl
 
-def entrypoint (input : Ptr) : SolanaM Unit := do
-  let (_numAccs, _cursor, ixPtr, ixLen, _progId) ← Geppetto.Entrypoint.lazyHeader input
-  let (tag, _payloadPtr, _payloadLen) ← Geppetto.Entrypoint.splitTag1 ixPtr ixLen
-  if tag == 0 then
-    Geppetto.Log.msg "${NAME}: ok"
-  else
-    Geppetto.fail ProgramError.invalidInstructionData
+account_struct ${NAME}State (@disc (anchor_acc_disc! "${NAME}State")) where
+  value     : u64
+  authority : pubkey
+
+anchor_accounts UpdateCtx (progId) where
+  state     : [@mut, @owner, @size ${NAME}State.SIZE, @disc ${NAME}State.DISC]
+  authority : [@signer, @has_one state ${NAME}State.off_authority]
+
+@[noinline] def handleUpdate (input progId : Ptr) (payloadPtr payloadLen : UInt64) :
+    SolanaM Unit := do
+  let (state, authority, _ix, _) ←
+    Input.parseStrict2 input ProgramError.invalidAccountData
+  UpdateCtx.validate state authority progId
+  let (val, _) ← Geppetto.Slice.readU64 payloadPtr payloadLen 0
+  ${NAME}State.write_value state val
+
+anchor_dispatch entrypoint where
+  anchor_ix_disc! "update" => handleUpdate
 
 end GeppettoExamples.${NAME}
-EOF
+LEAN_EOF
 
 echo "Created $OUT"
 echo "Next:"
-echo "  1. Import GeppettoExamples.${NAME} in GeppettoExamples.lean"
-echo "  2. Build .so: make example MODULE=${NAME} OUT=${NAME}.so"
+echo "  1. Fast typecheck: make check-file FILE=GeppettoExamples/${NAME}.lean"
+echo "  2. Import GeppettoExamples.${NAME} in GeppettoExamples.lean"
+echo "  3. Build sBPF .so: make example MODULE=${NAME} OUT=${NAME}.so"

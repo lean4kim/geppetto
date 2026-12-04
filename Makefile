@@ -1,4 +1,4 @@
-.PHONY: check build test test-ts proofs bench idl example new clean
+.PHONY: check check-file build test test-one test-ts proofs bench idl example size new clean
 
 ELAN_BIN := $(HOME)/.elan/bin
 LAKE := $(ELAN_BIN)/lake
@@ -105,6 +105,19 @@ example:
 new:
 	@test -n "$(NAME)" || (echo "Usage: make new NAME=MyProgram" && exit 1)
 	bash scripts/new-program.sh $(NAME)
+
+check-file:
+	@test -n "$(FILE)" || (echo "Usage: make check-file FILE=GeppettoExamples/Counter.lean" && exit 1)
+	$(LAKE) env lean $(FILE)
+
+test-one:
+	@test -n "$(NAME)" || (echo "Usage: make test-one NAME=amm" && exit 1)
+	cargo run --release --manifest-path tests/Cargo.toml --bin geppetto-tests -- $(NAME)
+
+size:
+	@printf "%-28s %10s\n" "Binary" "ELF Bytes"
+	@printf "%-28s %10s\n" "----------------------------" "----------"
+	@for f in build/*.so; do test -f "$$f" && printf "%-28s %10d\n" "$$(basename "$$f")" "$$(wc -c < "$$f")"; done
 
 clean:
 	rm -rf build/

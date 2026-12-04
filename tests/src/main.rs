@@ -770,19 +770,37 @@ fn test_token2022_transfer() {
 }
 
 fn main() {
-    test_hello_solana();
-    test_checking_accounts();
-    test_counter();
-    test_close_account();
-    test_create_account();
-    test_transfer_sol();
-    test_pda_rent_payer();
-    test_token_transfer();
-    test_escrow();
-    test_anchor_counter();
-    test_token_vault();
-    test_mint_and_burn();
-    test_amm();
-    test_token2022_transfer();
-    println!("All 14 geppetto-tests passed!");
+    let filter = std::env::args().nth(1);
+    let tests: &[(&str, fn())] = &[
+        ("hello_solana", test_hello_solana),
+        ("checking_accounts", test_checking_accounts),
+        ("counter", test_counter),
+        ("close_account", test_close_account),
+        ("create_account", test_create_account),
+        ("transfer_sol", test_transfer_sol),
+        ("pda_rent_payer", test_pda_rent_payer),
+        ("token_transfer", test_token_transfer),
+        ("escrow", test_escrow),
+        ("anchor_counter", test_anchor_counter),
+        ("token_vault", test_token_vault),
+        ("mint_and_burn", test_mint_and_burn),
+        ("amm", test_amm),
+        ("token2022_transfer", test_token2022_transfer),
+    ];
+    let mut ran = 0usize;
+    for (name, f) in tests {
+        if let Some(ref flt) = filter {
+            if !name.contains(flt.as_str()) {
+                continue;
+            }
+        }
+        f();
+        ran += 1;
+    }
+    assert!(ran > 0, "no test matched filter {:?}", filter);
+    if filter.is_none() {
+        println!("All {} geppetto-tests passed!", ran);
+    } else {
+        println!("Passed {} filtered geppetto-test(s)!", ran);
+    }
 }
