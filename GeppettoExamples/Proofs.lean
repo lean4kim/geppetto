@@ -491,4 +491,219 @@ theorem escrow_take_settlement_security
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hVAmt
   exact ⟨by assumption, by assumption, by assumption, hvEq, hpmEq, hpoEq, hMax, hVAmt.1.1, hVAmt.1.2, hVAmt.2⟩
 
+/-! ### 8. AMM Deposit & Withdraw Security Theorems -/
+
+/-- `Amm.verifyPoolAccounts` enforces pool ownership, size, discriminator, and all 5 bound keys
+    (`mintA`, `mintB`, `lpMint`, `vaultA`, `vaultB`). -/
+theorem amm_verifyPoolAccounts_security
+    (pool mintA mintB lpMint vaultA vaultB : AccountView) (progId : Ptr)
+    (s s' : SvmState)
+    (disc : UInt64) (okA okB okLp okVA okVB : Bool)
+    (hDisc : LeanSVM.AccountView.readDataU64 pool GeppettoExamples.Amm.OFF_DISC s = .ok disc s)
+    (hOkA : pubkeyEq (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_MINT_A)
+      (LeanSVM.AccountView.keyPtr mintA) s = .ok okA s)
+    (hOkB : pubkeyEq (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_MINT_B)
+      (LeanSVM.AccountView.keyPtr mintB) s = .ok okB s)
+    (hOkLp : pubkeyEq (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_LP_MINT)
+      (LeanSVM.AccountView.keyPtr lpMint) s = .ok okLp s)
+    (hOkVA : pubkeyEq (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_VAULT_A)
+      (LeanSVM.AccountView.keyPtr vaultA) s = .ok okVA s)
+    (hOkVB : pubkeyEq (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_VAULT_B)
+      (LeanSVM.AccountView.keyPtr vaultB) s = .ok okVB s)
+    (h : GeppettoExamples.Amm.verifyPoolAccounts pool mintA mintB lpMint vaultA vaultB progId s = .ok () s') :
+    s' = s ∧
+    readPubkey s (pool + ABI.accOwnerOffset) = readPubkey s progId ∧
+    s.readU64 (pool + ABI.accDataLenOffset) = GeppettoExamples.Amm.POOL_SIZE ∧
+    disc = GeppettoExamples.Amm.POOL_DISC ∧
+    readPubkey s (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_MINT_A) =
+      readPubkey s (LeanSVM.AccountView.keyPtr mintA) ∧
+    readPubkey s (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_MINT_B) =
+      readPubkey s (LeanSVM.AccountView.keyPtr mintB) ∧
+    readPubkey s (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_LP_MINT) =
+      readPubkey s (LeanSVM.AccountView.keyPtr lpMint) ∧
+    readPubkey s (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_VAULT_A) =
+      readPubkey s (LeanSVM.AccountView.keyPtr vaultA) ∧
+    readPubkey s (LeanSVM.AccountView.dataPtr pool + GeppettoExamples.Amm.OFF_VAULT_B) =
+      readPubkey s (LeanSVM.AccountView.keyPtr vaultB) := by
+  unfold GeppettoExamples.Amm.verifyPoolAccounts at h
+  solana_vc h
+  solana_bind h with hDisc
+  solana_vc h
+  solana_bind h with hOkA
+  solana_vc h
+  solana_bind h with hOkB
+  solana_vc h
+  solana_bind h with hOkLp
+  solana_vc h
+  solana_bind h with hOkVA
+  solana_vc h
+  solana_bind h with hOkVB
+  unfold Geppetto.require SolanaM.require at h
+  have hVB_pair : okVB = true ∧ s' = s := by
+    by_cases hvb : okVB = true
+    · rw [hvb] at h; simp [SolanaM.pure] at h; exact ⟨hvb, h.symm⟩
+    · have hf : okVB = false := Bool.eq_false_iff.mpr hvb
+      rw [hf] at h; simp [SolanaM.fail] at h
+  have hdeq : disc = GeppettoExamples.Amm.POOL_DISC := by
+    simpa using ‹(disc == GeppettoExamples.Amm.POOL_DISC) = true›
+  have mkEq : ∀ p1 p2 (ok : Bool), pubkeyEq p1 p2 s = .ok ok s → ok = true →
+      readPubkey s p1 = readPubkey s p2 := fun p1 p2 ok hpk hok => by
+    have hspec := (LeanSVM.Verify.pubkeyEq_ok_iff p1 p2 ok s s).mp hpk
+    rw [hok] at hspec
+    exact of_decide_eq_true hspec.1.symm
+  exact ⟨hVB_pair.2, by assumption, by assumption, hdeq,
+    mkEq _ _ okA hOkA (by assumption),
+    mkEq _ _ okB hOkB (by assumption),
+    mkEq _ _ okLp hOkLp (by assumption),
+    mkEq _ _ okVA hOkVA (by assumption),
+    mkEq _ _ okVB hOkVB hVB_pair.1⟩
+
+/-- `Amm.handleDeposit` only succeeds if `user` signed, `verifyPoolAccounts` holds,
+    `amountA > 0 ∧ amountB > 0`, and either the pool is bootstrapping (`bootstrapped = 0 ∧ lpSupply = 0`)
+    or already bootstrapped with positive `lpSupply` and reserves (`resA > 0 ∧ resB > 0`). -/
+theorem amm_handleDeposit_security (input : Ptr) (payloadPtr payloadLen : UInt64) (progId : Ptr)
+    (s s1 s' : SvmState)
+    (numAccs : UInt64)
+    (user pool mintA mintB lpMint vaultA vaultB userAtaA userAtaB userLpAta tokProg : Ptr)
+    (amountA off1 amountB off2 minLp off3 : UInt64)
+    (resA resB lpSupply : UInt64) (bootstrapped : UInt8)
+    (hNum : Input.numAccounts input s = .ok numAccs s1)
+    (h1 : LeanSVM.AccountView.nextCursor (Input.firstAccount input) s1 = .ok pool s1)
+    (h2 : LeanSVM.AccountView.nextCursor pool s1 = .ok mintA s1)
+    (h3 : LeanSVM.AccountView.nextCursor mintA s1 = .ok mintB s1)
+    (h4 : LeanSVM.AccountView.nextCursor mintB s1 = .ok lpMint s1)
+    (h5 : LeanSVM.AccountView.nextCursor lpMint s1 = .ok vaultA s1)
+    (h6 : LeanSVM.AccountView.nextCursor vaultA s1 = .ok vaultB s1)
+    (h7 : LeanSVM.AccountView.nextCursor vaultB s1 = .ok userAtaA s1)
+    (h8 : LeanSVM.AccountView.nextCursor userAtaA s1 = .ok userAtaB s1)
+    (h9 : LeanSVM.AccountView.nextCursor userAtaB s1 = .ok userLpAta s1)
+    (h10 : LeanSVM.AccountView.nextCursor userLpAta s1 = .ok tokProg s1)
+    (hUser : user = Input.firstAccount input)
+    (hVerify : GeppettoExamples.Amm.verifyPoolAccounts pool mintA mintB lpMint vaultA vaultB progId s1 = .ok () s1)
+    (hr1 : Geppetto.Slice.readU64 payloadPtr payloadLen 0 Geppetto.ProgramError.invalidInstructionData s1 = .ok (amountA, off1) s1)
+    (hr2 : Geppetto.Slice.readU64 payloadPtr payloadLen off1 Geppetto.ProgramError.invalidInstructionData s1 = .ok (amountB, off2) s1)
+    (hr3 : Geppetto.Slice.readU64 payloadPtr payloadLen off2 Geppetto.ProgramError.invalidInstructionData s1 = .ok (minLp, off3) s1)
+    (hResA : Geppetto.Token.accountAmount vaultA s1 = .ok resA s1)
+    (hResB : Geppetto.Token.accountAmount vaultB s1 = .ok resB s1)
+    (hSupply : Geppetto.Token.mintSupply lpMint s1 = .ok lpSupply s1)
+    (hBoot : LeanSVM.AccountView.readDataU8 pool GeppettoExamples.Amm.OFF_BOOTSTRAPPED s1 = .ok bootstrapped s1)
+    (h : GeppettoExamples.Amm.handleDeposit input payloadPtr payloadLen progId s = .ok () s') :
+    s1.readU8 (user + ABI.accIsSignerOffset) ≠ 0 ∧
+    amountA > 0 ∧ amountB > 0 ∧
+    ((bootstrapped = 0 ∧ lpSupply = 0) ∨
+     (bootstrapped ≠ 0 ∧ lpSupply > 0 ∧ resA > 0 ∧ resB > 0)) := by
+  subst hUser
+  unfold GeppettoExamples.Amm.handleDeposit at h
+  solana_bind h with hNum
+  solana_vc h
+  solana_bind h with h1
+  solana_bind h with h2
+  solana_bind h with h3
+  solana_bind h with h4
+  solana_bind h with h5
+  solana_bind h with h6
+  solana_bind h with h7
+  solana_bind h with h8
+  solana_bind h with h9
+  solana_bind h with h10
+  solana_vc h
+  solana_bind h with hVerify
+  solana_vc h
+  solana_bind h with hr1
+  solana_bind h with hr2
+  solana_bind h with hr3
+  solana_vc h
+  solana_bind h with hResA
+  solana_bind h with hResB
+  solana_bind h with hSupply
+  solana_bind h with hBoot
+  have hAmts := ‹(decide (amountA > 0) && decide (amountB > 0)) = true›
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hAmts
+  refine ⟨by assumption, hAmts.1, hAmts.2, ?_⟩
+  by_cases hb0 : bootstrapped = 0
+  · have hbt : (bootstrapped == 0) = true := beq_iff_eq.mpr hb0
+    rw [hbt] at h
+    simp only [↓reduceIte] at h
+    solana_vc h
+    have hsup0 : lpSupply = 0 := by simpa using ‹(lpSupply == 0) = true›
+    exact Or.inl ⟨hb0, hsup0⟩
+  · have hbf : (bootstrapped == 0) = false := beq_false_of_ne hb0
+    rw [hbf] at h
+    simp only [Bool.false_eq_true, ↓reduceIte] at h
+    solana_vc h
+    have hpos := ‹((decide (lpSupply > 0) && decide (resA > 0)) && decide (resB > 0)) = true›
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hpos
+    exact Or.inr ⟨hb0, hpos.1.1, hpos.1.2, hpos.2⟩
+
+/-- `Amm.handleWithdraw` only succeeds if `user` signed, `verifyPoolAccounts` holds,
+    `lpAmount > 0`, `bootstrapped ≠ 0`, `lpSupply > 0`, `lpAmount ≤ lpSupply`,
+    and the computed withdrawal amounts satisfy `(amountA > 0 ∨ amountB > 0) ∧ amountA ≥ minA ∧ amountB ≥ minB`. -/
+theorem amm_handleWithdraw_security (input : Ptr) (payloadPtr payloadLen : UInt64) (progId : Ptr)
+    (s s1 s' : SvmState)
+    (numAccs : UInt64)
+    (user pool mintA mintB lpMint vaultA vaultB userAtaA userAtaB userLpAta tokProg : Ptr)
+    (lpAmount off1 minA off2 minB off3 : UInt64)
+    (resA resB lpSupply amountA amountB : UInt64) (bootstrapped : UInt8)
+    (hNum : Input.numAccounts input s = .ok numAccs s1)
+    (h1 : LeanSVM.AccountView.nextCursor (Input.firstAccount input) s1 = .ok pool s1)
+    (h2 : LeanSVM.AccountView.nextCursor pool s1 = .ok mintA s1)
+    (h3 : LeanSVM.AccountView.nextCursor mintA s1 = .ok mintB s1)
+    (h4 : LeanSVM.AccountView.nextCursor mintB s1 = .ok lpMint s1)
+    (h5 : LeanSVM.AccountView.nextCursor lpMint s1 = .ok vaultA s1)
+    (h6 : LeanSVM.AccountView.nextCursor vaultA s1 = .ok vaultB s1)
+    (h7 : LeanSVM.AccountView.nextCursor vaultB s1 = .ok userAtaA s1)
+    (h8 : LeanSVM.AccountView.nextCursor userAtaA s1 = .ok userAtaB s1)
+    (h9 : LeanSVM.AccountView.nextCursor userAtaB s1 = .ok userLpAta s1)
+    (h10 : LeanSVM.AccountView.nextCursor userLpAta s1 = .ok tokProg s1)
+    (hUser : user = Input.firstAccount input)
+    (hVerify : GeppettoExamples.Amm.verifyPoolAccounts pool mintA mintB lpMint vaultA vaultB progId s1 = .ok () s1)
+    (hr1 : Geppetto.Slice.readU64 payloadPtr payloadLen 0 Geppetto.ProgramError.invalidInstructionData s1 = .ok (lpAmount, off1) s1)
+    (hr2 : Geppetto.Slice.readU64 payloadPtr payloadLen off1 Geppetto.ProgramError.invalidInstructionData s1 = .ok (minA, off2) s1)
+    (hr3 : Geppetto.Slice.readU64 payloadPtr payloadLen off2 Geppetto.ProgramError.invalidInstructionData s1 = .ok (minB, off3) s1)
+    (hResA : Geppetto.Token.accountAmount vaultA s1 = .ok resA s1)
+    (hResB : Geppetto.Token.accountAmount vaultB s1 = .ok resB s1)
+    (hSupply : Geppetto.Token.mintSupply lpMint s1 = .ok lpSupply s1)
+    (hBoot : LeanSVM.AccountView.readDataU8 pool GeppettoExamples.Amm.OFF_BOOTSTRAPPED s1 = .ok bootstrapped s1)
+    (hMulA : Geppetto.Math.mulDiv64 lpAmount resA lpSupply s1 = .ok amountA s1)
+    (hMulB : Geppetto.Math.mulDiv64 lpAmount resB lpSupply s1 = .ok amountB s1)
+    (h : GeppettoExamples.Amm.handleWithdraw input payloadPtr payloadLen progId s = .ok () s') :
+    s1.readU8 (user + ABI.accIsSignerOffset) ≠ 0 ∧
+    lpAmount > 0 ∧ bootstrapped ≠ 0 ∧ lpSupply > 0 ∧ lpAmount ≤ lpSupply ∧
+    (amountA > 0 ∨ amountB > 0) ∧ amountA ≥ minA ∧ amountB ≥ minB := by
+  subst hUser
+  unfold GeppettoExamples.Amm.handleWithdraw at h
+  solana_bind h with hNum
+  solana_vc h
+  solana_bind h with h1
+  solana_bind h with h2
+  solana_bind h with h3
+  solana_bind h with h4
+  solana_bind h with h5
+  solana_bind h with h6
+  solana_bind h with h7
+  solana_bind h with h8
+  solana_bind h with h9
+  solana_bind h with h10
+  solana_vc h
+  solana_bind h with hVerify
+  solana_vc h
+  solana_bind h with hr1
+  solana_bind h with hr2
+  solana_bind h with hr3
+  solana_vc h
+  solana_bind h with hResA
+  solana_bind h with hResB
+  solana_bind h with hSupply
+  solana_bind h with hBoot
+  solana_vc h
+  solana_bind h with hMulA
+  solana_bind h with hMulB
+  solana_vc h
+  have hLpPos : lpAmount > 0 := by simpa using ‹decide (lpAmount > 0) = true›
+  have hState := ‹((bootstrapped != 0 && decide (lpSupply > 0)) && decide (lpAmount ≤ lpSupply)) = true›
+  simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq] at hState
+  have hOut := ‹(((decide (amountA > 0) || decide (amountB > 0)) && decide (amountA ≥ minA)) && decide (amountB ≥ minB)) = true›
+  simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hOut
+  exact ⟨by assumption, hLpPos, hState.1.1, hState.1.2, hState.2, hOut.1.1, hOut.1.2, hOut.2⟩
+
 end GeppettoExamples.Proofs

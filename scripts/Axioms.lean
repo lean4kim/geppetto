@@ -47,3 +47,7 @@ import GeppettoExamples.MacroSmoke
 #print axioms GeppettoExamples.Proofs.escrow_take_settlement_security
 #print axioms GeppettoExamples.MacroSmoke.SmokeUpdate.validate_sound
 #print axioms GeppettoExamples.MacroSmoke.SmokeSchema.validate_sound
+#print axioms Geppetto.Math.isqrt128_spec
+#print axioms GeppettoExamples.Proofs.amm_verifyPoolAccounts_security
+#print axioms GeppettoExamples.Proofs.amm_handleDeposit_security
+#print axioms GeppettoExamples.Proofs.amm_handleWithdraw_security

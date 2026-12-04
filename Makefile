@@ -1,4 +1,4 @@
-.PHONY: check check-file build test test-one test-ts proofs audit bench diff-fuzz idl example size new clean
+.PHONY: check check-file build test test-one test-ts proofs audit bench diff-fuzz idl example size new clean localnet-smoke
 
 ELAN_BIN := $(HOME)/.elan/bin
 LAKE := $(ELAN_BIN)/lake
@@ -127,3 +127,6 @@ size:
 
 clean:
 	rm -rf build/
+
+localnet-smoke: build/hello_solana.so build/counter.so
+	bash scripts/localnet-smoke.sh

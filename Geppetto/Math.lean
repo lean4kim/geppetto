@@ -677,7 +677,219 @@ decreasing_by
 
 /-- Exact 128-bit integer square root `floor(sqrt(hi * 2^64 + lo))` (always fits in `UInt64`). -/
 @[noinline] def isqrt128 (hi lo : UInt64) : UInt64 :=
-  if hi == 0 then isqrt64 lo
-  else isqrt128Loop ((1 : UInt64) <<< 63) 0 hi lo
+  isqrt128Loop ((1 : UInt64) <<< 63) 0 hi lo
+
+private theorem nat_lor_shift_add (m k : Nat) :
+    (m * 2 ^ (k + 1)) ||| (2 ^ k) = m * 2 ^ (k + 1) + 2 ^ k := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [Nat.testBit_or]
+  have hL : (m * 2 ^ (k + 1)).testBit i = (decide (k + 1 ≤ i) && m.testBit (i - (k + 1))) := by
+    rw [← Nat.shiftLeft_eq, Nat.testBit_shiftLeft]
+  have hR : (2 ^ k).testBit i = decide (k = i) := Nat.testBit_two_pow
+  have hSum : (m * 2 ^ (k + 1) + 2 ^ k).testBit i =
+      (if i < k then false else if i = k then true else m.testBit (i - (k + 1))) := by
+    have hpow : m * 2 ^ (k + 1) + 2 ^ k = (2 * m + 1) * 2 ^ k := by
+      rw [Nat.pow_succ, Nat.mul_comm (2 ^ k) 2, ← Nat.mul_assoc, Nat.mul_comm m 2,
+          Nat.add_mul, Nat.one_mul]
+    rw [hpow, ← Nat.shiftLeft_eq, Nat.testBit_shiftLeft]
+    by_cases hlt : i < k
+    · have : ¬(k ≤ i) := by omega
+      simp [hlt, this]
+    · by_cases heq : i = k
+      · subst heq; simp [Nat.testBit_zero]
+      · have hle : k ≤ i := by omega
+        have hpos : i - k ≥ 1 := by omega
+        have hsub : i - k = (i - (k + 1)) + 1 := by omega
+        simp only [hlt, ↓reduceIte, heq, hle, decide_true, Bool.true_and]
+        rw [hsub, Nat.testBit_succ]
+        have : (2 * m + 1) / 2 = m := by omega
+        rw [this]
+  rw [hL, hR, hSum]
+  by_cases hlt : i < k
+  · have h1 : ¬(k + 1 ≤ i) := by omega
+    have h2 : k ≠ i := by omega
+    simp [hlt, h1, h2]
+  · by_cases heq : i = k
+    · subst heq; simp
+    · have h1 : k + 1 ≤ i := by omega
+      have h2 : k ≠ i := by omega
+      simp [hlt, heq, h1, h2]
+
+private theorem isqrt128Loop_spec (b : Nat) (hb : b ≤ 64) (bit ans hi lo : UInt64)
+    (hbit : bit = if b = 0 then 0 else (1 : UInt64) <<< (UInt64.ofNat (b - 1)))
+    (hmod : ans.toNat % 2 ^ b = 0)
+    (hlo_sq : ans.toNat ^ 2 ≤ hi.toNat * 2 ^ 64 + lo.toNat)
+    (hhi_sq : hi.toNat * 2 ^ 64 + lo.toNat < (ans.toNat + 2 ^ b) ^ 2) :
+    let q := isqrt128Loop bit ans hi lo
+    q.toNat ^ 2 ≤ hi.toNat * 2 ^ 64 + lo.toNat ∧
+    hi.toNat * 2 ^ 64 + lo.toNat < (q.toNat + 1) ^ 2 := by
+  induction b generalizing bit ans with
+  | zero =>
+    subst hbit
+    simp only [↓reduceIte]
+    rw [isqrt128Loop]
+    simp only [beq_self_eq_true, ↓reduceIte]
+    simpa using ⟨hlo_sq, hhi_sq⟩
+  | succ k ih =>
+    have hk : k ≤ 63 := by omega
+    have hk64 : k < 64 := by omega
+    have hbit_eq : bit = (1 : UInt64) <<< (UInt64.ofNat k) := by
+      simpa [Nat.succ_sub_one] using hbit
+    have hbit_toNat : bit.toNat = 2 ^ k := by
+      rw [hbit_eq, UInt64.toNat_shiftLeft]
+      have h1 : (1 : UInt64).toNat = 1 := rfl
+      have hmodk : (UInt64.ofNat k).toNat % 64 = k := by
+        have hlt : k < 2 ^ 64 := by omega
+        have htoNat : (UInt64.ofNat k).toNat = k := by simp [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hlt]
+        rw [htoNat]
+        exact Nat.mod_eq_of_lt hk64
+      rw [h1, hmodk, Nat.shiftLeft_eq, Nat.one_mul]
+      exact Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) hk64)
+    have hbit_ne : bit ≠ 0 := by
+      intro h0
+      rw [h0] at hbit_toNat
+      have hz : (0 : UInt64).toNat = 0 := rfl
+      rw [hz] at hbit_toNat
+      have : 0 < 2 ^ k := Nat.pow_pos (by decide)
+      omega
+    have hshr : (bit >>> 1) = if k = 0 then 0 else (1 : UInt64) <<< (UInt64.ofNat (k - 1)) := by
+      have hu64 : ∀ a b : UInt64, a.toNat = b.toNat → a = b := fun a b h => by
+        cases a with | ofBitVec _ => cases b with | ofBitVec _ => congr 1; exact BitVec.eq_of_toNat_eq h
+      apply hu64
+      rw [UInt64.toNat_shiftRight]
+      have h1 : (1 : UInt64).toNat % 64 = 1 := rfl
+      rw [h1, Nat.shiftRight_eq_div_pow, hbit_toNat]
+      by_cases hk0 : k = 0
+      · subst hk0; rfl
+      · simp only [hk0, ↓reduceIte]
+        rw [UInt64.toNat_shiftLeft]
+        have h1' : (1 : UInt64).toNat = 1 := rfl
+        have hk1 : k - 1 < 64 := by omega
+        have hmodk1 : (UInt64.ofNat (k - 1)).toNat % 64 = k - 1 := by
+          have hlt : k - 1 < 2 ^ 64 := by omega
+          have htoNat : (UInt64.ofNat (k - 1)).toNat = k - 1 := by simp [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hlt]
+          rw [htoNat]
+          exact Nat.mod_eq_of_lt hk1
+        rw [h1', hmodk1, Nat.shiftLeft_eq, Nat.one_mul,
+            Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) hk1)]
+        have hpow : 2 ^ k = 2 ^ (k - 1) * 2 := by
+          rw [← Nat.pow_succ, show (k - 1).succ = k by omega]
+        rw [hpow, show (2 : Nat) ^ 1 = 2 by rfl, Nat.mul_div_cancel _ (by decide)]
+    have hcand_toNat : (ans ||| bit).toNat = ans.toNat + 2 ^ k := by
+      rw [UInt64.toNat_or, hbit_toNat]
+      have hd : ans.toNat = (ans.toNat / 2 ^ (k + 1)) * 2 ^ (k + 1) := by
+        have := Nat.div_add_mod ans.toNat (2 ^ (k + 1))
+        rw [hmod, Nat.add_zero, Nat.mul_comm] at this
+        exact this.symm
+      rw [hd]
+      exact nat_lor_shift_add (ans.toNat / 2 ^ (k + 1)) k
+    have hmul := mul128_exact (ans ||| bit) (ans ||| bit)
+    let prod := mul128 (ans ||| bit) (ans ||| bit)
+    have hprod_eq : prod.1.toNat * 2 ^ 64 + prod.2.toNat = (ans.toNat + 2 ^ k) ^ 2 := by
+      rw [← hcand_toNat, Nat.pow_two]
+      exact hmul
+    have hcond_iff : (prod.1 < hi || (prod.1 == hi && prod.2 <= lo)) = true ↔
+        (ans.toNat + 2 ^ k) ^ 2 ≤ hi.toNat * 2 ^ 64 + lo.toNat := by
+      rw [← hprod_eq]
+      simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
+      constructor
+      · intro h
+        rcases h with hlt | ⟨heq, hle⟩
+        · have hlt' : prod.1.toNat < hi.toNat := UInt64.lt_iff_toNat_lt.mp hlt
+          have hmul_le : (prod.1.toNat + 1) * 2 ^ 64 ≤ hi.toNat * 2 ^ 64 :=
+            Nat.mul_le_mul_right (2 ^ 64) hlt'
+          have hp2 : prod.2.toNat < 2 ^ 64 := prod.2.toBitVec.isLt
+          have hsum : prod.1.toNat * 2 ^ 64 + prod.2.toNat < (prod.1.toNat + 1) * 2 ^ 64 := by
+            rw [Nat.add_mul, Nat.one_mul]; exact Nat.add_lt_add_left hp2 _
+          have hlo0 : hi.toNat * 2 ^ 64 ≤ hi.toNat * 2 ^ 64 + lo.toNat := Nat.le_add_right _ _
+          exact Nat.le_of_lt (Nat.lt_of_lt_of_le hsum (Nat.le_trans hmul_le hlo0))
+        · subst heq
+          have hle' : prod.2.toNat ≤ lo.toNat := UInt64.le_iff_toNat_le.mp hle
+          exact Nat.add_le_add_left hle' _
+      · intro h
+        by_cases hlt : prod.1 < hi
+        · exact Or.inl hlt
+        · have hge : hi.toNat ≤ prod.1.toNat := by
+            have := UInt64.not_lt.mp hlt
+            exact UInt64.le_iff_toNat_le.mp this
+          have hlo2 : lo.toNat < 2 ^ 64 := lo.toBitVec.isLt
+          have heq : prod.1.toNat = hi.toNat := by
+            rcases Nat.lt_or_eq_of_le hge with hgt | heq
+            · exfalso
+              have hmul_le : (hi.toNat + 1) * 2 ^ 64 ≤ prod.1.toNat * 2 ^ 64 :=
+                Nat.mul_le_mul_right (2 ^ 64) hgt
+              have hsum : hi.toNat * 2 ^ 64 + lo.toNat < (hi.toNat + 1) * 2 ^ 64 := by
+                rw [Nat.add_mul, Nat.one_mul]; exact Nat.add_lt_add_left hlo2 _
+              have hp0 : prod.1.toNat * 2 ^ 64 ≤ prod.1.toNat * 2 ^ 64 + prod.2.toNat :=
+                Nat.le_add_right _ _
+              exact absurd (Nat.lt_of_le_of_lt h (Nat.lt_of_lt_of_le hsum (Nat.le_trans hmul_le hp0))) (Nat.lt_irrefl _)
+            · exact heq.symm
+          have heq' : prod.1 = hi := by
+            cases h1 : prod.1 with | ofBitVec _ => cases h2 : hi with | ofBitVec _ =>
+              congr 1; apply BitVec.eq_of_toNat_eq; simpa [h1, h2] using heq
+          right
+          refine ⟨heq', ?_⟩
+          rw [heq] at h
+          exact UInt64.le_iff_toNat_le.mpr (Nat.le_of_add_le_add_left h)
+    rw [isqrt128Loop]
+    have hbf : (bit == 0) = false := beq_false_of_ne hbit_ne
+    rw [hbf]
+    by_cases hle : (ans.toNat + 2 ^ k) ^ 2 ≤ hi.toNat * 2 ^ 64 + lo.toNat
+    · have hc : (prod.1 < hi || (prod.1 == hi && prod.2 <= lo)) = true := hcond_iff.mpr hle
+      change isqrt128Loop (bit >>> 1)
+          (if prod.1 < hi || (prod.1 == hi && prod.2 <= lo) then ans ||| bit else ans)
+          hi lo |> fun q =>
+          q.toNat ^ 2 ≤ hi.toNat * 2 ^ 64 + lo.toNat ∧
+          hi.toNat * 2 ^ 64 + lo.toNat < (q.toNat + 1) ^ 2
+      rw [hc]
+      simp only [↓reduceIte]
+      apply ih (by omega) (bit >>> 1) (ans ||| bit) hshr
+      · rw [hcand_toNat]
+        have hmodk : ans.toNat % 2 ^ k = 0 := by
+          have : 2 ^ k ∣ 2 ^ (k + 1) := ⟨2, by rw [Nat.pow_succ]⟩
+          exact Nat.mod_eq_zero_of_dvd (Nat.dvd_trans this (Nat.dvd_of_mod_eq_zero hmod))
+        rw [Nat.add_mod, hmodk, Nat.mod_self, Nat.zero_add, Nat.zero_mod]
+      · rw [hcand_toNat]; exact hle
+      · rw [hcand_toNat]
+        have hpow : 2 ^ (k + 1) = 2 ^ k + 2 ^ k := by rw [Nat.pow_succ]; omega
+        rw [hpow, ← Nat.add_assoc] at hhi_sq
+        exact hhi_sq
+    · have hc : (prod.1 < hi || (prod.1 == hi && prod.2 <= lo)) = false := by
+        cases h : (prod.1 < hi || (prod.1 == hi && prod.2 <= lo))
+        · rfl
+        · exact absurd (hcond_iff.mp h) hle
+      change isqrt128Loop (bit >>> 1)
+          (if prod.1 < hi || (prod.1 == hi && prod.2 <= lo) then ans ||| bit else ans)
+          hi lo |> fun q =>
+          q.toNat ^ 2 ≤ hi.toNat * 2 ^ 64 + lo.toNat ∧
+          hi.toNat * 2 ^ 64 + lo.toNat < (q.toNat + 1) ^ 2
+      rw [hc]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      apply ih (by omega) (bit >>> 1) ans hshr
+      · have : 2 ^ k ∣ 2 ^ (k + 1) := ⟨2, by rw [Nat.pow_succ]⟩
+        exact Nat.mod_eq_zero_of_dvd (Nat.dvd_trans this (Nat.dvd_of_mod_eq_zero hmod))
+      · exact hlo_sq
+      · omega
+
+/-- Exact correctness of `isqrt128`: `q = floor(sqrt(hi * 2^64 + lo))` for all 128-bit inputs. -/
+theorem isqrt128_spec (hi lo : UInt64) :
+    let q := isqrt128 hi lo
+    q.toNat ^ 2 ≤ hi.toNat * 2 ^ 64 + lo.toNat ∧
+    hi.toNat * 2 ^ 64 + lo.toNat < (q.toNat + 1) ^ 2 := by
+  unfold isqrt128
+  apply isqrt128Loop_spec 64 (by decide) ((1 : UInt64) <<< 63) 0 hi lo
+  · rfl
+  · simp
+  · simp
+  · have hhi : hi.toNat < 2 ^ 64 := hi.toBitVec.isLt
+    have hlo : lo.toNat < 2 ^ 64 := lo.toBitVec.isLt
+    simp only [UInt64.toNat_zero, Nat.zero_add]
+    have hle : (hi.toNat + 1) * 2 ^ 64 ≤ 2 ^ 64 * 2 ^ 64 :=
+      Nat.mul_le_mul_right (2 ^ 64) hhi
+    have hsum : hi.toNat * 2 ^ 64 + lo.toNat < (hi.toNat + 1) * 2 ^ 64 := by
+      rw [Nat.add_mul, Nat.one_mul]; omega
+    have hpow64 : (2 : Nat) ^ 64 * 2 ^ 64 = (2 ^ 64) ^ 2 := (Nat.pow_two _).symm
+    exact hpow64 ▸ Nat.lt_of_lt_of_le hsum hle
 
 end Geppetto.Math
