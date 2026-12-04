@@ -7,7 +7,10 @@
     "test": "tsx anchor_idl.test.ts"
   },
   "dependencies": {
+    "@coral-xyz/anchor": "^0.32.1",
     "@solana/web3.js": "^1.98.0",
+    "@types/bn.js": "^5.2.0",
+    "bn.js": "^5.2.5",
     "litesvm": "^1.6.3"
   },
   "devDependencies": {

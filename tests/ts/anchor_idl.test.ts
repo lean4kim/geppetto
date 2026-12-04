@@ -9,6 +9,8 @@ import {
   Transaction,
   TransactionInstruction,
 } from "@solana/web3.js";
+import { BorshCoder, type Idl } from "@coral-xyz/anchor";
+import BN from "bn.js";
 import { LiteSVM } from "litesvm";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -43,10 +45,11 @@ interface IdlJson {
 
 function buildIxFromIdl(
   idl: IdlJson,
+  coder: BorshCoder,
   programId: PublicKey,
   ixName: string,
   accountMap: Record<string, PublicKey>,
-  argBytes: Buffer = Buffer.alloc(0)
+  args: Record<string, unknown> = {}
 ): TransactionInstruction {
   const ixDef = idl.instructions.find((i) => i.name === ixName);
   assert.ok(ixDef, `Instruction ${ixName} not found in IDL`);
@@ -57,7 +60,7 @@ function buildIxFromIdl(
     return { pubkey, isWritable: acc.writable, isSigner: acc.signer };
   });
 
-  const data = Buffer.concat([Buffer.from(ixDef.discriminator), argBytes]);
+  const data = coder.instruction.encode(ixName, args);
   return new TransactionInstruction({ programId, keys, data });
 }
 
@@ -77,6 +80,7 @@ function send(svm: LiteSVM, payer: Keypair, signers: Keypair[], ix: TransactionI
 function main() {
   const idl: IdlJson = JSON.parse(fs.readFileSync(IDL_PATH, "utf8"));
   assert.equal(idl.metadata.name, "anchor_counter");
+  const coder = new BorshCoder(idl as unknown as Idl);
 
   const svm = new LiteSVM();
   const programId = Keypair.generate().publicKey;
@@ -96,51 +100,52 @@ function main() {
     programAddress: addr(programId),
   });
 
-  // 1. Initialize to 41 using IDL discriminator & account metadata
-  const initArg = Buffer.alloc(8);
-  initArg.writeBigUInt64LE(41n, 0);
+  // 1. Initialize to 41 using @coral-xyz/anchor BorshCoder
   const initIx = buildIxFromIdl(
     idl,
+    coder,
     programId,
     "initialize",
     { counter: counter.publicKey, authority: authority.publicKey },
-    initArg
+    { initial_count: new BN(41) }
   );
   send(svm, authority, [authority], initIx);
 
-  // Verify account discriminator matches IDL + count == 41
+  // Verify account discriminator + BorshCoder decoding
   const acc1 = svm.getAccount(addr(counter.publicKey));
   assert.ok(acc1.exists);
   const expectedDisc = Buffer.from(idl.accounts[0].discriminator);
   assert.deepEqual(Buffer.from(acc1.data.slice(0, 8)), expectedDisc);
-  assert.equal(Buffer.from(acc1.data).readBigUInt64LE(8), 41n);
+  const decoded1 = coder.accounts.decode("Counter", Buffer.from(acc1.data));
+  assert.equal(decoded1.count.toNumber(), 41);
+  assert.ok(decoded1.authority.equals(authority.publicKey));
 
   // 2. Increment -> 42
-  const incIx = buildIxFromIdl(idl, programId, "increment", {
+  const incIx = buildIxFromIdl(idl, coder, programId, "increment", {
     counter: counter.publicKey,
     authority: authority.publicKey,
   });
   send(svm, authority, [authority], incIx);
   const acc2 = svm.getAccount(addr(counter.publicKey));
-  assert.equal(Buffer.from(acc2.data).readBigUInt64LE(8), 42n);
+  assert.equal(coder.accounts.decode("Counter", Buffer.from(acc2.data)).count.toNumber(), 42);
 
   // 3. Unauthorized increment fails
-  const badIncIx = buildIxFromIdl(idl, programId, "increment", {
+  const badIncIx = buildIxFromIdl(idl, coder, programId, "increment", {
     counter: counter.publicKey,
     authority: intruder.publicKey,
   });
   assert.throws(() => send(svm, intruder, [intruder], badIncIx));
 
   // 4. Decrement -> 41
-  const decIx = buildIxFromIdl(idl, programId, "decrement", {
+  const decIx = buildIxFromIdl(idl, coder, programId, "decrement", {
     counter: counter.publicKey,
     authority: authority.publicKey,
   });
   send(svm, authority, [authority], decIx);
   const acc3 = svm.getAccount(addr(counter.publicKey));
-  assert.equal(Buffer.from(acc3.data).readBigUInt64LE(8), 41n);
+  assert.equal(coder.accounts.decode("Counter", Buffer.from(acc3.data)).count.toNumber(), 41);
 
-  console.log("[PASS] TypeScript IDL client test (initialize -> increment -> auth check -> decrement)");
+  console.log("[PASS] @coral-xyz/anchor BorshCoder IDL client test (initialize -> increment -> auth check -> decrement)");
 }
 
 main();
