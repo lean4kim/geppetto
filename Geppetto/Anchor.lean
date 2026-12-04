@@ -263,7 +263,73 @@ theorem requireHasOne_ok (acc : LeanSVM.AccountView) (fieldOff : UInt64)
     · exact of_decide_eq_true (by simpa using hspec.1.symm)
 
 
+
+/-! ### Compile-Time Anchor SHA-256 Discriminators (`sha256("<ns>:<name>")[0..8]`) -/
+
+/-- Pack first 8 bytes of a byte list as little-endian `UInt64`. -/
+def bytes8ToU64LE (bs : List UInt8) : UInt64 :=
+  match bs with
+  | b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: _ =>
+    b0.toUInt64 ||| (b1.toUInt64 <<< 8) ||| (b2.toUInt64 <<< 16) ||| (b3.toUInt64 <<< 24) |||
+    (b4.toUInt64 <<< 32) ||| (b5.toUInt64 <<< 40) ||| (b6.toUInt64 <<< 48) ||| (b7.toUInt64 <<< 56)
+  | _ => 0
+
+/-- Kernel-reducible ASCII byte conversion for Anchor identifier names. -/
+def asciiBytes (s : String) : List UInt8 :=
+  s.toList.map (fun c => UInt8.ofNat c.toNat)
+
+/-- Compute the 8-byte Anchor discriminator `sha256("<ns>:<name>")[0..8]` as LE `UInt64`. -/
+def anchorDiscriminator (ns name : String) : UInt64 :=
+  bytes8ToU64LE (LeanSVM.Verify.sha256 (asciiBytes (ns ++ ":" ++ name)))
+
+/-- Anchor instruction discriminator: `sha256("global:<name>")[0..8]` as LE `UInt64`. -/
+def ixDiscriminator (name : String) : UInt64 :=
+  anchorDiscriminator "global" name
+
+/-- Anchor account discriminator: `sha256("account:<Name>")[0..8]` as LE `UInt64`. -/
+def accountDiscriminator (name : String) : UInt64 :=
+  anchorDiscriminator "account" name
+
+/-- Verified against `sha256("global:initialize")[0..8] = [175, 175, 109, 31, 13, 152, 155, 237]`. -/
+theorem ixDiscriminator_initialize_eq :
+    ixDiscriminator "initialize" = 0xed9b980d1f6dafaf := by decide
+
+/-- Compile-time macro expanding `anchor_ix_disc! "name"` into a literal `UInt64` immediate
+    (zero runtime SHA-256 cost, zero `.rodata`). -/
+macro "anchor_ix_disc! " s:str : term => do
+  let v := ixDiscriminator s.getString
+  return Lean.Syntax.mkNumLit (toString v.toNat)
+
+/-- Compile-time macro expanding `anchor_acc_disc! "Name"` into a literal `UInt64` immediate. -/
+macro "anchor_acc_disc! " s:str : term => do
+  let v := accountDiscriminator s.getString
+  return Lean.Syntax.mkNumLit (toString v.toNat)
+
+/-! ### Thin `anchor_dispatch` Macro (`lazyHeader` + `splitIx` -> `@[noinline]` handlers) -/
+
+declare_syntax_cat anchor_dispatch_arm
+syntax term " => " term : anchor_dispatch_arm
+
+/-- Generate a zero-heap Anchor entrypoint that dispatches via `lazyHeader` + `splitIx`
+    BEFORE account parsing (safe for variable-account-count instructions).
+    Each handler has signature `(input : Ptr) (progId : Ptr) (payloadPtr payloadLen : UInt64) : SolanaM Unit`. -/
+syntax "anchor_dispatch " ident " where" (ppLine anchor_dispatch_arm)+ : command
+
+macro_rules
+  | `(anchor_dispatch $fnName:ident where $arms:anchor_dispatch_arm*) => do
+    let mut body : Lean.TSyntax `term ← `(Geppetto.fail Geppetto.ProgramError.invalidInstructionData)
+    for arm in arms.reverse do
+      match arm with
+      | `(anchor_dispatch_arm| $discTerm:term => $handlerTerm:term) =>
+        body ← `(if disc == $discTerm then $handlerTerm input progId payloadPtr payloadLen else $body)
+      | _ => Lean.Macro.throwUnsupported
+    `(def $fnName (input : LeanSVM.Ptr) : LeanSVM.SolanaM Unit := do
+        let (_numAccs, _cursor, ixPtr, ixLen, progId) ← Geppetto.Entrypoint.lazyHeader input
+        let (disc, payloadPtr, payloadLen) ← Geppetto.Anchor.splitIx ixPtr ixLen
+        ($body))
+
 end Geppetto.Anchor
+
 
 /-! ### 4. Variadic `anchor_accounts` Macro (Arbitrary N Accounts -> Validator + IDL + Proof) -/
 

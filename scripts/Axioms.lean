@@ -32,3 +32,4 @@ import GeppettoExamples.Proofs
 #print axioms Geppetto.Math.mulDiv64_pure
 #print axioms GeppettoExamples.Proofs.counter_handleInc_post_state
 #print axioms GeppettoExamples.Proofs.amm_handleSwap_security
+#print axioms Geppetto.Anchor.ixDiscriminator_initialize_eq
