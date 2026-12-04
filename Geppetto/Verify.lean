@@ -1,3 +1,4 @@
+import Lean
 /-
   Geppetto.Verify
   Composable `LeanSVM.Verify` (`SolanaM`) specification lemmas for Geppetto core primitives:
@@ -278,5 +279,92 @@ theorem requireEmpty_ok (acc : LeanSVM.AccountView) (err : UInt64) (s s' : SvmSt
   · simp only [Bool.and_eq_true, beq_iff_eq] at hok
     exact hok
   · rw [Bool.eq_false_iff.mpr hok] at h; simp [SolanaM.fail] at h
+
+
+/-! ### 5. `solana_vc` & `solana_bind` Verification Condition Tactic -/
+
+/-- Step past a single `SolanaM.bind` in O(1) without unfolding or traversing the continuation `f`. -/
+theorem bind_eq_ok {α β : Type} {m : SolanaM α} {f : α → SolanaM β}
+    {s sa s' : SvmState} {a : α} {b : β}
+    (hm : m s = .ok a sa) (h : (m >>= f) s = .ok b s') : f a sa = .ok b s' := by
+  change SolanaM.bind m f s = .ok b s' at h
+  unfold SolanaM.bind at h
+  rw [hm] at h
+  exact h
+
+theorem require_pure (cond : Bool) (err : UInt64) : PureM (Geppetto.require cond err) :=
+  PureM.require cond err
+
+theorem require_ok (cond : Bool) (err : UInt64) (s s' : SvmState)
+    (h : Geppetto.require cond err s = .ok () s') : cond = true := by
+  unfold Geppetto.require SolanaM.require at h
+  cases cond
+  · simp [SolanaM.fail] at h
+  · rfl
+
+/-- Step past a single known monadic call `hm : m s = .ok a sa` in hypothesis `h`. -/
+macro "solana_bind " h:ident " with " hm:term : tactic =>
+  `(tactic| (have $h := Geppetto.Verify.bind_eq_ok $hm $h; try dsimp only at $h:ident))
+
+/-- Inspect the head constant of `m1` in `h : (m1 >>= _) _ = .ok () _` without `whnf` unfolding,
+    and peel that exact guard in O(1). -/
+elab "solana_vc_step " h:ident : tactic => Lean.Elab.Tactic.withMainContext do
+  let lctx ← Lean.MonadLCtx.getLCtx
+  let some ldecl := lctx.findFromUserName? h.getId
+    | Lean.Meta.throwTacticEx `solana_vc_step (← Lean.Elab.Tactic.getMainGoal) m!"unknown hypothesis {h}"
+  let ty ← Lean.instantiateMVars ldecl.type
+  -- Expect `Eq (Bind.bind m1 _ _) _`
+  let some (_, lhs, _) := ty.eq?
+    | Lean.Elab.throwUnsupportedSyntax
+  let lhsFn := lhs.getAppFn
+  let args := lhs.getAppArgs
+  -- `(Bind.bind ... m1 f) s` -> `lhs` is `Bind.bind` applied to `[m, inst, α, β, m1, f, s]`
+  let some m1 := (if lhsFn.isConstOf ``Bind.bind && args.size >= 5 then some args[4]!
+                  else if lhsFn.isConstOf ``LeanSVM.SolanaM.bind && args.size >= 3 then some args[2]!
+                  else none)
+    | Lean.Elab.throwUnsupportedSyntax
+  let head := m1.getAppFn.constName?
+  match head with
+  | some ``Geppetto.AccountView.requireSigner =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireSigner_pure _ _)
+        (fun s _ hs => (Geppetto.Verify.requireSigner_ok_iff _ _ s _).mp hs |>.2) $h with ⟨_, $h⟩))
+  | some ``Geppetto.AccountView.requireWritable =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireWritable_pure _ _)
+        (fun s _ hw => (Geppetto.Verify.requireWritable_ok_iff _ _ s _).mp hw |>.2) $h with ⟨_, $h⟩))
+  | some ``Geppetto.AccountView.requireOwner =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireOwner_pure _ _ _)
+        (fun s _ ho => (Geppetto.Verify.requireOwner_ok_iff _ _ _ s _).mp ho |>.2) $h with ⟨_, $h⟩))
+  | some ``Geppetto.AccountView.requireDataLen =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireDataLen_pure _ _ _)
+        (fun s _ hl => (Geppetto.Verify.requireDataLen_ok_iff _ _ _ s _).mp hl |>.2) $h with ⟨_, $h⟩))
+  | some ``Geppetto.AccountView.requireEmpty =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireEmpty_pure _ _)
+        (fun s _ he => Geppetto.Verify.requireEmpty_ok _ _ s _ he) $h with ⟨_, $h⟩))
+  | some ``Geppetto.AccountView.requireMinDataLen =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireMinDataLen_pure _ _ _)
+        (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
+  | some `Geppetto.System.checkProgram =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (LeanSVM.Verify.PureM.checkSystemProg _)
+        (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
+  | some `Geppetto.Token.checkProgramOr2022 =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (LeanSVM.Verify.PureM.checkTokenOr2022Prog _)
+        (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
+  | some ``Geppetto.require =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.require_pure _ _)
+        (fun s _ hr => Geppetto.Verify.require_ok _ _ s _ hr) $h with ⟨_, $h⟩))
+  | _ => Lean.Meta.throwTacticEx `solana_vc_step (← Lean.Elab.Tactic.getMainGoal) m!"unrecognized step head: {head}"
+
+/-- Repeatedly peel all leading pure guards off `h` in O(1) per step without touching the continuation. -/
+macro "solana_vc " h:ident : tactic =>
+  `(tactic| repeat solana_vc_step $h)
 
 end Geppetto.Verify

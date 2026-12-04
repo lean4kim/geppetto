@@ -31,46 +31,21 @@ theorem counter_handleInc_security (counter authority : LeanSVM.AccountView) (pr
     readPubkey s (LeanSVM.AccountView.dataPtr counter + GeppettoExamples.Counter.OFF_AUTHORITY) =
       readPubkey s (LeanSVM.AccountView.keyPtr authority) := by
   unfold GeppettoExamples.Counter.handleInc at h
-  dsimp only [bind, SolanaM.bind] at h
-  cases hw : Geppetto.AccountView.requireWritable counter Geppetto.ProgramError.invalidAccountData s with
-  | err _ _ => rw [hw] at h; cases h
-  | ok _ sw =>
-    rw [hw] at h; dsimp only at h
-    rcases (Geppetto.Verify.requireWritable_ok_iff _ _ s sw).mp hw with ⟨hsw, hWritable⟩
-    rw [hsw] at h
-    cases ho : Geppetto.AccountView.requireOwner counter progId Geppetto.ProgramError.illegalOwner s with
-    | err _ _ => rw [ho] at h; cases h
-    | ok _ so =>
-      rw [ho] at h; dsimp only at h
-      rcases (Geppetto.Verify.requireOwner_ok_iff _ _ _ s so).mp ho with ⟨hso, hOwner⟩
-      rw [hso] at h
-      cases hl : Geppetto.AccountView.requireDataLen counter GeppettoExamples.Counter.COUNTER_SIZE
-          Geppetto.ProgramError.accountDataTooSmall s with
-      | err _ _ => rw [hl] at h; cases h
-      | ok _ sl =>
-        rw [hl] at h; dsimp only at h
-        rcases (Geppetto.Verify.requireDataLen_ok_iff _ _ _ s sl).mp hl with ⟨hsl, hLen⟩
-        rw [hsl] at h
-        cases hs : Geppetto.AccountView.requireSigner authority
-            Geppetto.ProgramError.missingRequiredSignature s with
-        | err _ _ => rw [hs] at h; cases h
-        | ok _ ss =>
-          rw [hs] at h; dsimp only at h
-          rcases (Geppetto.Verify.requireSigner_ok_iff _ _ s ss).mp hs with ⟨hss, hSig⟩
-          rw [hss] at h
-          cases hpe : pubkeyEq (LeanSVM.AccountView.dataPtr counter + GeppettoExamples.Counter.OFF_AUTHORITY)
-              (LeanSVM.AccountView.keyPtr authority) s with
-          | err _ _ => rw [hpe] at h; cases h
-          | ok okAuth sp =>
-            rw [hpe] at h; dsimp only at h
-            have hspec := (LeanSVM.Verify.pubkeyEq_ok_iff _ _ okAuth s sp).mp hpe
-            rw [hspec.2] at h
-            cases okAuth
-            · unfold Geppetto.require SolanaM.require at h
-              simp at h
-              unfold SolanaM.fail at h; cases h
-            · refine ⟨hWritable, hOwner, hLen, hSig, ?_⟩
-              exact of_decide_eq_true (by simpa using hspec.1.symm)
+  solana_vc h
+  cases hpe : pubkeyEq (LeanSVM.AccountView.dataPtr counter + GeppettoExamples.Counter.OFF_AUTHORITY)
+      (LeanSVM.AccountView.keyPtr authority) s with
+  | err _ _ =>
+    change SolanaM.bind (pubkeyEq _ _) _ s = _ at h
+    unfold SolanaM.bind at h; rw [hpe] at h; cases h
+  | ok okAuth sp =>
+    solana_bind h with hpe
+    have hspec := (LeanSVM.Verify.pubkeyEq_ok_iff _ _ okAuth s sp).mp hpe
+    rw [hspec.2] at h
+    solana_vc h
+    cases okAuth
+    · cases ‹false = true›
+    · exact ⟨by assumption, by assumption, by assumption, by assumption,
+        of_decide_eq_true (by simpa using hspec.1.symm)⟩
 
 /-- `Counter.handleDec` only succeeds if `counter` is writable, owned by `progId`,
     has length `40`, `authority` signed, and `authority` matches `counter[8..40)`. -/
@@ -84,50 +59,23 @@ theorem counter_handleDec_security (counter authority : LeanSVM.AccountView) (pr
     readPubkey s (LeanSVM.AccountView.dataPtr counter + GeppettoExamples.Counter.OFF_AUTHORITY) =
       readPubkey s (LeanSVM.AccountView.keyPtr authority) := by
   unfold GeppettoExamples.Counter.handleDec at h
-  dsimp only [bind, SolanaM.bind] at h
-  cases hw : Geppetto.AccountView.requireWritable counter Geppetto.ProgramError.invalidAccountData s with
-  | err _ _ => rw [hw] at h; cases h
-  | ok _ sw =>
-    rw [hw] at h; dsimp only at h
-    rcases (Geppetto.Verify.requireWritable_ok_iff _ _ s sw).mp hw with ⟨hsw, hWritable⟩
-    rw [hsw] at h
-    cases ho : Geppetto.AccountView.requireOwner counter progId Geppetto.ProgramError.illegalOwner s with
-    | err _ _ => rw [ho] at h; cases h
-    | ok _ so =>
-      rw [ho] at h; dsimp only at h
-      rcases (Geppetto.Verify.requireOwner_ok_iff _ _ _ s so).mp ho with ⟨hso, hOwner⟩
-      rw [hso] at h
-      cases hl : Geppetto.AccountView.requireDataLen counter GeppettoExamples.Counter.COUNTER_SIZE
-          Geppetto.ProgramError.accountDataTooSmall s with
-      | err _ _ => rw [hl] at h; cases h
-      | ok _ sl =>
-        rw [hl] at h; dsimp only at h
-        rcases (Geppetto.Verify.requireDataLen_ok_iff _ _ _ s sl).mp hl with ⟨hsl, hLen⟩
-        rw [hsl] at h
-        cases hs : Geppetto.AccountView.requireSigner authority
-            Geppetto.ProgramError.missingRequiredSignature s with
-        | err _ _ => rw [hs] at h; cases h
-        | ok _ ss =>
-          rw [hs] at h; dsimp only at h
-          rcases (Geppetto.Verify.requireSigner_ok_iff _ _ s ss).mp hs with ⟨hss, hSig⟩
-          rw [hss] at h
-          cases hpe : pubkeyEq (LeanSVM.AccountView.dataPtr counter + GeppettoExamples.Counter.OFF_AUTHORITY)
-              (LeanSVM.AccountView.keyPtr authority) s with
-          | err _ _ => rw [hpe] at h; cases h
-          | ok okAuth sp =>
-            rw [hpe] at h; dsimp only at h
-            have hspec := (LeanSVM.Verify.pubkeyEq_ok_iff _ _ okAuth s sp).mp hpe
-            rw [hspec.2] at h
-            cases okAuth
-            · unfold Geppetto.require SolanaM.require at h
-              simp at h
-              unfold SolanaM.fail at h; cases h
-            · refine ⟨hWritable, hOwner, hLen, hSig, ?_⟩
-              exact of_decide_eq_true (by simpa using hspec.1.symm)
+  solana_vc h
+  cases hpe : pubkeyEq (LeanSVM.AccountView.dataPtr counter + GeppettoExamples.Counter.OFF_AUTHORITY)
+      (LeanSVM.AccountView.keyPtr authority) s with
+  | err _ _ =>
+    change SolanaM.bind (pubkeyEq _ _) _ s = _ at h
+    unfold SolanaM.bind at h; rw [hpe] at h; cases h
+  | ok okAuth sp =>
+    solana_bind h with hpe
+    have hspec := (LeanSVM.Verify.pubkeyEq_ok_iff _ _ okAuth s sp).mp hpe
+    rw [hspec.2] at h
+    solana_vc h
+    cases okAuth
+    · cases ‹false = true›
+    · exact ⟨by assumption, by assumption, by assumption, by assumption,
+        of_decide_eq_true (by simpa using hspec.1.symm)⟩
 
-/-! ### 2. Escrow Security Theorems -/
-
-/-- `Escrow.entrypoint` always rejects empty instruction data (`ixLen = 0`). -/
+/-- `Escrow.entrypoint` rejects empty instruction data. -/
 theorem escrow_entrypoint_rejects_empty_ix (input : Ptr) (s : SvmState)
     (numAccs : UInt64) (cursor ixPtr progId : Ptr) (s1 : SvmState)
     (hHdr : Geppetto.Entrypoint.lazyHeader input s = .ok (numAccs, cursor, ixPtr, 0, progId) s1) :
@@ -245,50 +193,33 @@ theorem tokenVault_withdraw_requires_unlocked_and_owner
         readPubkey s3 (LeanSVM.AccountView.keyPtr owner) ∧
       s3.readU64 (vaultState + (ABI.accDataOffset + GeppettoExamples.TokenVault.OFF_UNLOCK_TS)) ≤ nowTs := by
   unfold GeppettoExamples.TokenVault.entrypoint at h
-  simp only [Bind.bind, SolanaM.bind] at h
-  rw [hHdr] at h; dsimp only at h
-  rw [hTag] at h; dsimp only at h
+  solana_bind h with hHdr
+  solana_bind h with hTag
   have h10 : ((1 : UInt8) == 0) = false := rfl
   have h11 : ((1 : UInt8) == 1) = true := rfl
-  rw [h10, h11] at h
-  simp only [Bool.false_eq_true, ↓reduceIte] at h
-  dsimp only [bind, SolanaM.bind] at h
-  rw [hParse] at h; dsimp only at h
-  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireSigner_pure _ _)
-    (fun s _ hs => (Geppetto.Verify.requireSigner_ok_iff _ _ s _).mp hs |>.2) h with ⟨hSig, h⟩
-  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireOwner_pure _ _ _)
-    (fun s _ ho => (Geppetto.Verify.requireOwner_ok_iff _ _ _ s _).mp ho |>.2) h with ⟨hOwn, h⟩
-  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireDataLen_pure _ _ _)
-    (fun s _ hl => (Geppetto.Verify.requireDataLen_ok_iff _ _ _ s _).mp hl |>.2) h with ⟨hLen, h⟩
-  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireWritable_pure _ _)
-    (fun _ _ _ => True.intro) h with ⟨_, h⟩
-  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireWritable_pure _ _)
-    (fun _ _ _ => True.intro) h with ⟨_, h⟩
-  rcases Geppetto.Verify.seq_unit_ok (PureM.checkTokenOr2022Prog _)
-    (fun _ _ _ => True.intro) h with ⟨_, h⟩
-  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireMinDataLen_pure _ _ _)
-    (fun _ _ _ => True.intro) h with ⟨_, h⟩
+  rw [h10, h11] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h
+  solana_bind h with hParse
+  solana_vc h
   cases hpe : pubkeyEq (LeanSVM.AccountView.dataPtr vaultState + GeppettoExamples.TokenVault.OFF_OWNER)
       (LeanSVM.AccountView.keyPtr owner) s3 with
-  | err _ _ => rw [hpe] at h; cases h
+  | err _ _ =>
+    change SolanaM.bind (pubkeyEq _ _) _ s3 = _ at h
+    unfold SolanaM.bind at h; rw [hpe] at h; cases h
   | ok okOwner sh =>
-    rw [hpe] at h; dsimp only at h
+    solana_bind h with hpe
     have hspec := (LeanSVM.Verify.pubkeyEq_ok_iff _ _ okOwner s3 sh).mp hpe
     rw [hspec.2] at h
+    solana_vc h
     cases okOwner
-    · unfold Geppetto.require SolanaM.require at h; simp [SolanaM.fail] at h
-    · unfold Geppetto.require SolanaM.require at h; simp [SolanaM.pure] at h
-      unfold LeanSVM.AccountView.readDataU64 LeanSVM.rawLoadU64 at h
-      dsimp only at h
-      rw [hClk] at h; dsimp only at h
-      by_cases hts : s3.readU64 (vaultState + (ABI.accDataOffset + GeppettoExamples.TokenVault.OFF_UNLOCK_TS)) ≤ nowTs
-      · exact ⟨hSig, hOwn, hLen, of_decide_eq_true (by simpa using hspec.1.symm), hts⟩
-      · simp [hts, SolanaM.fail] at h
-
-private theorem bind_eq_ok {α β : Type} {m : SolanaM α} {f : α → SolanaM β}
-    {s sa s' : SvmState} {a : α} {b : β}
-    (hm : m s = .ok a sa) (h : (m.bind f) s = .ok b s') : f a sa = .ok b s' := by
-  dsimp only [SolanaM.bind] at h; rw [hm] at h; exact h
+    · cases ‹false = true›
+    · unfold LeanSVM.AccountView.readDataU64 LeanSVM.rawLoadU64 at h
+      change SolanaM.bind (fun s => .ok _ s) _ s3 = _ at h
+      dsimp only [SolanaM.bind] at h
+      solana_bind h with hClk
+      solana_vc h
+      refine ⟨by assumption, by assumption, by assumption,
+        of_decide_eq_true (by simpa using hspec.1.symm), ?_⟩
+      simpa using ‹decide (nowTs ≥ s3.readU64 (vaultState + (ABI.accDataOffset + GeppettoExamples.TokenVault.OFF_UNLOCK_TS))) = true›
 
 /-- `Escrow.handleMake` only succeeds if `maker` signed, `escrow` is empty (`data_len = 0, lamports = 0`),
     and both `receive > 0` and `deposit > 0`. -/
@@ -308,42 +239,16 @@ theorem escrow_make_requires_nonzero_and_empty (input : Ptr) (payloadPtr payload
       s1.readU64 (escrow + ABI.accLamportsOffset) = 0 ∧
       receive > 0 ∧ deposit > 0 := by
   unfold GeppettoExamples.Escrow.handleMake at h
-  change (Input.parseStrict8 input Geppetto.ProgramError.invalidAccountData).bind _ s = .ok () s' at h
-  have h := bind_eq_ok hParse h
-  dsimp only at h
-  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireSigner_pure _ _)
-    (fun s _ hs => (Geppetto.Verify.requireSigner_ok_iff _ _ s _).mp hs |>.2) h with ⟨hSig, h⟩
-  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireWritable_pure _ _)
-    (fun _ _ _ => True.intro) h with ⟨_, h⟩
-  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireWritable_pure _ _)
-    (fun _ _ _ => True.intro) h with ⟨_, h⟩
-  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireEmpty_pure _ _)
-    (fun s _ he => Geppetto.Verify.requireEmpty_ok _ _ s _ he) h with ⟨heEmpty, h⟩
-  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireWritable_pure _ _)
-    (fun _ _ _ => True.intro) h with ⟨_, h⟩
-  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireWritable_pure _ _)
-    (fun _ _ _ => True.intro) h with ⟨_, h⟩
-  rcases Geppetto.Verify.seq_unit_ok (PureM.checkSystemProg _)
-    (fun _ _ _ => True.intro) h with ⟨_, h⟩
-  rcases Geppetto.Verify.seq_unit_ok (PureM.checkTokenOr2022Prog _)
-    (fun _ _ _ => True.intro) h with ⟨_, h⟩
-  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireMinDataLen_pure _ _ _)
-    (fun _ _ _ => True.intro) h with ⟨_, h⟩
-  rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.requireMinDataLen_pure _ _ _)
-    (fun _ _ _ => True.intro) h with ⟨_, h⟩
-  have h := bind_eq_ok hr1 h
-  dsimp only at h
-  have h := bind_eq_ok hr2 h
-  dsimp only at h
-  have h := bind_eq_ok hr3 h
-  dsimp only at h
-  have h := bind_eq_ok hr4 h
-  dsimp only at h
-  by_cases hnz : (receive > 0 && deposit > 0) = true
-  · simp only [Bool.and_eq_true, decide_eq_true_eq] at hnz
-    exact ⟨hSig, heEmpty.1, heEmpty.2, hnz.1, hnz.2⟩
-  · unfold Geppetto.require SolanaM.require at h
-    rw [Bool.eq_false_iff.mpr hnz] at h
-    simp [Bind.bind, SolanaM.bind, SolanaM.fail] at h
+  solana_bind h with hParse
+  solana_vc h
+  solana_bind h with hr1
+  solana_bind h with hr2
+  solana_bind h with hr3
+  solana_bind h with hr4
+  solana_vc h
+  have hnz := ‹(decide (receive > 0) && decide (deposit > 0)) = true›
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hnz
+  have he := ‹s1.readU64 (escrow + ABI.accDataLenOffset) = 0 ∧ s1.readU64 (escrow + ABI.accLamportsOffset) = 0›
+  exact ⟨by assumption, he.1, he.2, hnz.1, hnz.2⟩
 
 end GeppettoExamples.Proofs
