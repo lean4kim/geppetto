@@ -56,4 +56,64 @@ macro_rules
       stmts := stmts.push (← `(Lean.Parser.Term.doSeqItem| Geppetto.AccountView.requireNonDup $cur))
     `(doElem| do $stmts*)
 
+/-- Zero-heap cursor for iterating over dynamic / variable-length `remaining_accounts`. -/
+structure AccountCursor where
+  ptr       : Ptr
+  remaining : UInt64
+
+namespace AccountCursor
+
+/-- Initialize a cursor over all accounts in `input`. -/
+@[inline] def fromInput (input : Ptr) : SolanaM AccountCursor := do
+  let n ← Input.numAccounts input
+  return { ptr := Input.firstAccount input, remaining := n }
+
+/-- Initialize a cursor over `remaining` accounts starting at `nextPtr`
+    (typically `← LeanSVM.AccountView.nextCursor lastFixedAcc`). -/
+@[inline] def ofRemaining (nextPtr : Ptr) (remaining : UInt64) : AccountCursor :=
+  { ptr := nextPtr, remaining := remaining }
+
+/-- Initialize a cursor for the remaining accounts after `lastFixedAcc` when `consumed`
+    accounts have already been parsed out of `totalAccounts`. -/
+@[inline] def after (lastFixedAcc : AccountView) (totalAccounts consumed : UInt64) :
+    SolanaM AccountCursor := do
+  SolanaM.require (totalAccounts >= consumed) ProgramError.notEnoughAccountKeys
+  let rem := totalAccounts - consumed
+  if rem == 0 then
+    return { ptr := 0, remaining := 0 }
+  else do
+    let nextPtr ← LeanSVM.AccountView.nextCursor lastFixedAcc
+    return { ptr := nextPtr, remaining := rem }
+
+/-- Advance the cursor by one account, enforcing `requireNonDup` on the returned `AccountView`. -/
+@[inline] def next (c : AccountCursor) : SolanaM (AccountView × AccountCursor) := do
+  SolanaM.require (c.remaining > 0) ProgramError.notEnoughAccountKeys
+  let acc := c.ptr
+  Geppetto.AccountView.requireNonDup acc
+  let nextPtr ← LeanSVM.AccountView.nextCursor acc
+  return (acc, { ptr := nextPtr, remaining := c.remaining - 1 })
+
+/-- Advance the cursor by one account without rejecting duplicate-account markers. -/
+@[inline] def nextAllowDup (c : AccountCursor) : SolanaM (AccountView × AccountCursor) := do
+  SolanaM.require (c.remaining > 0) ProgramError.notEnoughAccountKeys
+  let acc := c.ptr
+  let nextPtr ← LeanSVM.AccountView.nextCursor acc
+  return (acc, { ptr := nextPtr, remaining := c.remaining - 1 })
+
+private def checkAllNonDupLoop (c : AccountCursor) (fuel : Nat) : SolanaM Unit := do
+  if c.remaining == 0 then
+    return ()
+  else
+    match fuel with
+    | 0 => Geppetto.fail ProgramError.invalidArgument
+    | fuel' + 1 => do
+      let (_, c') ← c.next
+      checkAllNonDupLoop c' fuel'
+
+/-- Verify `requireNonDup` on every remaining account in `c` (bounded by `maxAccounts`). -/
+def checkAllNonDup (c : AccountCursor) (maxAccounts : Nat := 64) : SolanaM Unit :=
+  checkAllNonDupLoop c maxAccounts
+
+end AccountCursor
+
 end Geppetto.Entrypoint

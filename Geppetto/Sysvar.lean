@@ -78,4 +78,139 @@ namespace Rent
 
 end Rent
 
+@[inline] private def requireSysvarKey (acc : AccountView)
+    (w0 w1 w2 w3 : UInt64) : SolanaM Unit := do
+  let k := LeanSVM.AccountView.keyPtr acc
+  let a0 ← rawLoadU64 k
+  let a1 ← rawLoadU64 (k + 8)
+  let a2 ← rawLoadU64 (k + 16)
+  let a3 ← rawLoadU64 (k + 24)
+  SolanaM.require (a0 == w0 && a1 == w1 && a2 == w2 && a3 == w3)
+    ProgramError.invalidArgument
+
+/- Zero-copy reader for the `EpochSchedule` sysvar account
+   (`SysvarEpochSched111111111111111111111111111`). -/
+namespace EpochSchedule
+
+def MIN_LEN : UInt64 := 33
+
+@[inline] def checkAccount (acc : AccountView) : SolanaM Unit := do
+  requireSysvarKey acc 0xee3fdc1817d5a706 0xeb00a3c07ee4d302 0xeddc5b5a47bfb5bf 0x30a37800a4
+  let dlen ← LeanSVM.AccountView.dataLen acc
+  SolanaM.require (dlen >= MIN_LEN) ProgramError.invalidAccountData
+
+@[inline] def slotsPerEpoch (acc : AccountView) : SolanaM UInt64 := do
+  checkAccount acc
+  rawLoadU64 (LeanSVM.AccountView.dataPtr acc)
+
+@[inline] def leaderScheduleSlotOffset (acc : AccountView) : SolanaM UInt64 := do
+  checkAccount acc
+  rawLoadU64 (LeanSVM.AccountView.dataPtr acc + 8)
+
+@[inline] def warmup (acc : AccountView) : SolanaM Bool := do
+  checkAccount acc
+  let b ← rawLoadU8 (LeanSVM.AccountView.dataPtr acc + 16)
+  return (b != 0)
+
+@[inline] def firstNormalEpoch (acc : AccountView) : SolanaM UInt64 := do
+  checkAccount acc
+  rawLoadU64 (LeanSVM.AccountView.dataPtr acc + 17)
+
+@[inline] def firstNormalSlot (acc : AccountView) : SolanaM UInt64 := do
+  checkAccount acc
+  rawLoadU64 (LeanSVM.AccountView.dataPtr acc + 25)
+
+end EpochSchedule
+
+/- Zero-copy reader for the `SlotHashes` sysvar account
+   (`SysvarS1otHashes111111111111111111111111111`). -/
+namespace SlotHashes
+
+def ENTRY_SIZE : UInt64 := 40
+
+@[inline] def checkAccount (acc : AccountView) : SolanaM Unit := do
+  requireSysvarKey acc 0xaf0a2f1917d5a706 0x7acc77fbe365f2c6 0x133bbed029c582da 0x2055002d6e
+  let dlen ← LeanSVM.AccountView.dataLen acc
+  SolanaM.require (dlen >= 8) ProgramError.invalidAccountData
+
+@[inline] def len (acc : AccountView) : SolanaM UInt64 := do
+  checkAccount acc
+  rawLoadU64 (LeanSVM.AccountView.dataPtr acc)
+
+@[inline] def slotAt (acc : AccountView) (idx : UInt64) : SolanaM UInt64 := do
+  checkAccount acc
+  let dlen ← LeanSVM.AccountView.dataLen acc
+  let dptr := LeanSVM.AccountView.dataPtr acc
+  let n ← rawLoadU64 dptr
+  SolanaM.require (idx < n) ProgramError.invalidAccountData
+  let off := 8 + idx * ENTRY_SIZE
+  SolanaM.require (off + ENTRY_SIZE <= dlen) ProgramError.invalidAccountData
+  rawLoadU64 (dptr + off)
+
+@[inline] def hashPtrAt (acc : AccountView) (idx : UInt64) : SolanaM Ptr := do
+  checkAccount acc
+  let dlen ← LeanSVM.AccountView.dataLen acc
+  let dptr := LeanSVM.AccountView.dataPtr acc
+  let n ← rawLoadU64 dptr
+  SolanaM.require (idx < n) ProgramError.invalidAccountData
+  let off := 8 + idx * ENTRY_SIZE
+  SolanaM.require (off + ENTRY_SIZE <= dlen) ProgramError.invalidAccountData
+  return (dptr + off + 8)
+
+end SlotHashes
+
+/- Zero-copy reader for the `Instructions` sysvar account
+   (`Sysvar1nstructions1111111111111111111111111`). -/
+namespace Instructions
+
+@[inline] def checkAccount (acc : AccountView) : SolanaM Unit := do
+  requireSysvarKey acc 0x66d17b1817d5a706 0xc0c2fd5504d4da35 0xa57556218fc624c1 0x85fcbbadb
+  let dlen ← LeanSVM.AccountView.dataLen acc
+  SolanaM.require (dlen >= 4) ProgramError.invalidAccountData
+
+@[inline] def numInstructions (acc : AccountView) : SolanaM UInt16 := do
+  checkAccount acc
+  rawLoadU16 (LeanSVM.AccountView.dataPtr acc)
+
+@[inline] def currentIndex (acc : AccountView) : SolanaM UInt16 := do
+  checkAccount acc
+  let dlen ← LeanSVM.AccountView.dataLen acc
+  rawLoadU16 (LeanSVM.AccountView.dataPtr acc + dlen - 2)
+
+@[inline] def instructionOffset (acc : AccountView) (idx : UInt16) : SolanaM UInt64 := do
+  checkAccount acc
+  let dlen ← LeanSVM.AccountView.dataLen acc
+  let dptr := LeanSVM.AccountView.dataPtr acc
+  let n ← rawLoadU16 dptr
+  SolanaM.require (idx < n) ProgramError.invalidAccountData
+  let tblEnd := 2 + (idx.toUInt64 + 1) * 2
+  SolanaM.require (tblEnd <= dlen) ProgramError.invalidAccountData
+  let off ← rawLoadU16 (dptr + 2 + idx.toUInt64 * 2)
+  return off.toUInt64
+
+@[inline] def programIdPtrAt (acc : AccountView) (idx : UInt16) : SolanaM Ptr := do
+  let off ← instructionOffset acc idx
+  let dlen ← LeanSVM.AccountView.dataLen acc
+  let dptr := LeanSVM.AccountView.dataPtr acc
+  SolanaM.require (off + 2 <= dlen) ProgramError.invalidAccountData
+  let numAccs ← rawLoadU16 (dptr + off)
+  let progOff := off + 2 + numAccs.toUInt64 * 33
+  SolanaM.require (progOff + 32 <= dlen) ProgramError.invalidAccountData
+  return (dptr + progOff)
+
+@[inline] def dataAt (acc : AccountView) (idx : UInt16) : SolanaM (Ptr × UInt16) := do
+  let off ← instructionOffset acc idx
+  let dlen ← LeanSVM.AccountView.dataLen acc
+  let dptr := LeanSVM.AccountView.dataPtr acc
+  SolanaM.require (off + 2 <= dlen) ProgramError.invalidAccountData
+  let numAccs ← rawLoadU16 (dptr + off)
+  let lenOff := off + 2 + numAccs.toUInt64 * 33 + 32
+  SolanaM.require (lenOff + 2 <= dlen) ProgramError.invalidAccountData
+  let ixLen ← rawLoadU16 (dptr + lenOff)
+  let dataOff := lenOff + 2
+  SolanaM.require (dataOff + ixLen.toUInt64 <= dlen) ProgramError.invalidAccountData
+  return (dptr + dataOff, ixLen)
+
+end Instructions
+
 end Geppetto.Sysvar

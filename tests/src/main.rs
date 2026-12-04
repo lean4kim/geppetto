@@ -797,6 +797,88 @@ fn test_token_parity() {
     );
 }
 
+fn test_remaining_and_sysvars() {
+    let mut svm = LiteSVM::new().with_sysvars();
+    let prog_id = Address::new_unique();
+    load_so(&mut svm, prog_id, "checking_accounts.so");
+    let payer = new_funded_account(&mut svm, 1_000_000_000);
+    let out = Keypair::new();
+    set_program_account(&mut svm, out.pubkey(), prog_id, vec![0u8; 8], 1_000_000);
+
+    // 1. AccountCursor::forEach over variable remaining accounts (3 accounts)
+    let r1 = new_funded_account(&mut svm, 1_000_000);
+    let r2 = new_funded_account(&mut svm, 2_000_000);
+    let r3 = new_funded_account(&mut svm, 3_000_000);
+    let cu_cursor = send_ix(
+        &mut svm,
+        &payer,
+        &[&payer],
+        Instruction::new_with_bytes(
+            prog_id,
+            &[1u8],
+            vec![
+                AccountMeta::new(out.pubkey(), false),
+                AccountMeta::new_readonly(r1.pubkey(), false),
+                AccountMeta::new_readonly(r2.pubkey(), false),
+                AccountMeta::new_readonly(r3.pubkey(), false),
+            ],
+        ),
+    )
+    .expect("account_cursor");
+    let out_data = svm.get_account(&out.pubkey()).unwrap().data;
+    let sum = u64::from_le_bytes(out_data[..8].try_into().unwrap());
+    assert_eq!(sum, 6_000_000);
+
+    // Duplicate remaining account must be rejected by AccountCursor.next
+    assert!(send_ix(
+        &mut svm,
+        &payer,
+        &[&payer],
+        Instruction::new_with_bytes(
+            prog_id,
+            &[1u8],
+            vec![
+                AccountMeta::new(out.pubkey(), false),
+                AccountMeta::new_readonly(r1.pubkey(), false),
+                AccountMeta::new_readonly(r1.pubkey(), false),
+            ],
+        ),
+    )
+    .is_err());
+
+    // 2. Zero-copy EpochSchedule + Instructions sysvar account readers
+    let epoch_sysvar: Address = "SysvarEpochSched111111111111111111111111111".parse().unwrap();
+    let ix_sysvar: Address = "Sysvar1nstructions1111111111111111111111111".parse().unwrap();
+    let sysvar_owner = Address::new_unique();
+    let mut epoch_data = vec![0u8; 33];
+    epoch_data[..8].copy_from_slice(&432_000u64.to_le_bytes());
+    set_program_account(&mut svm, epoch_sysvar, sysvar_owner, epoch_data, 1_000_000);
+    let cu_sysvar = send_ix(
+        &mut svm,
+        &payer,
+        &[&payer],
+        Instruction::new_with_bytes(
+            prog_id,
+            &[2u8],
+            vec![
+                AccountMeta::new(out.pubkey(), false),
+                AccountMeta::new_readonly(epoch_sysvar, false),
+                AccountMeta::new_readonly(ix_sysvar, false),
+            ],
+        ),
+    )
+    .expect("sysvar_readers");
+    let sys_data = svm.get_account(&out.pubkey()).unwrap().data;
+    let packed = u64::from_le_bytes(sys_data[..8].try_into().unwrap());
+    // Default LiteSVM EpochSchedule slots_per_epoch = 432000; 1 instruction at index 0 => 432000 + 1000
+    assert_eq!(packed, 432_000 + 1_000);
+
+    println!(
+        "[PASS] remaining_and_sysvars (cursor: {} CUs, sysvars: {} CUs)",
+        cu_cursor, cu_sysvar
+    );
+}
+
 fn test_amm() {
     let mut svm = LiteSVM::new();
     let prog_id = Address::new_unique();
@@ -1525,6 +1607,7 @@ fn main() {
         ("token_vault", test_token_vault),
         ("mint_and_burn", test_mint_and_burn),
         ("token_parity", test_token_parity),
+        ("remaining_and_sysvars", test_remaining_and_sysvars),
         ("amm", test_amm),
         ("token2022_transfer", test_token2022_transfer),
         ("security_regressions", test_security_regressions),
