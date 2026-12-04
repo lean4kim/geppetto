@@ -1,10 +1,7 @@
 /-
   GeppettoExamples.AnchorCounter
-  Optional Anchor-flavor Counter built on `Geppetto.Anchor` macros + JSON IDL spec.
-  Account layout (48 bytes):
-    [0..8)   discriminator : UInt64 (`ACCOUNT_DISC`)
-    [8..16)  count         : UInt64
-    [16..48) authority     : Pubkey
+  Optional Anchor-flavor Counter using `anchor_init_ctx` and `anchor_update_ctx` macros,
+  which auto-generate account validation, JSON IDL account metadata, AND formal proofs.
 -/
 import Geppetto
 import Geppetto.Anchor
@@ -24,28 +21,25 @@ abbrev IX_INIT : UInt64 := 0x0100000000000001
 abbrev IX_INC  : UInt64 := 0x0100000000000002
 abbrev IX_DEC  : UInt64 := 0x0100000000000003
 
-/-- Anchor-compatible JSON IDL definition for `AnchorCounter`. -/
+anchor_init_ctx InitCounter (counter, authority, COUNTER_SIZE)
+anchor_update_ctx UpdateCounter (counter, authority, COUNTER_SIZE, ACCOUNT_DISC, OFF_AUTH)
+
+/-- Anchor-compatible JSON IDL definition using macro-generated `idlAccounts`. -/
 def idlSpec : IdlSpec :=
   { address := "11111111111111111111111111111111"
     name := "anchor_counter"
     instructions :=
       [ { name := "initialize"
           discriminator := u64ToDiscBytes IX_INIT
-          accounts :=
-            [ { name := "counter", writable := true, signer := false },
-              { name := "authority", writable := false, signer := true } ]
+          accounts := InitCounter.idlAccounts
           args := [{ name := "initial_count", ty := .u64 }] },
         { name := "increment"
           discriminator := u64ToDiscBytes IX_INC
-          accounts :=
-            [ { name := "counter", writable := true, signer := false },
-              { name := "authority", writable := false, signer := true } ]
+          accounts := UpdateCounter.idlAccounts
           args := [] },
         { name := "decrement"
           discriminator := u64ToDiscBytes IX_DEC
-          accounts :=
-            [ { name := "counter", writable := true, signer := false },
-              { name := "authority", writable := false, signer := true } ]
+          accounts := UpdateCounter.idlAccounts
           args := [] } ]
     accounts :=
       [ { name := "Counter"
@@ -56,8 +50,7 @@ def idlSpec : IdlSpec :=
 
 @[noinline] def initCounter (counter authority : LeanSVM.AccountView) (progId : Ptr)
     (payloadPtr payloadLen : UInt64) : SolanaM Unit := do
-  anchor_init counter, progId, COUNTER_SIZE
-  anchor_signer authority
+  InitCounter.validate counter authority progId
   let (initialCount, _) ← Geppetto.Slice.readU64 payloadPtr payloadLen 0
   Geppetto.Anchor.writeDiscriminator counter ACCOUNT_DISC
   LeanSVM.AccountView.writeDataU64 counter OFF_COUNT initialCount
@@ -65,18 +58,14 @@ def idlSpec : IdlSpec :=
 
 @[noinline] def increment (counter authority : LeanSVM.AccountView) (progId : Ptr) :
     SolanaM Unit := do
-  anchor_account counter, progId, COUNTER_SIZE, ACCOUNT_DISC
-  anchor_signer authority
-  anchor_has_one counter, OFF_AUTH, authority
+  UpdateCounter.validate counter authority progId
   let cur ← LeanSVM.AccountView.readDataU64 counter OFF_COUNT
   let next ← checkedAdd64 cur 1
   LeanSVM.AccountView.writeDataU64 counter OFF_COUNT next
 
 @[noinline] def decrement (counter authority : LeanSVM.AccountView) (progId : Ptr) :
     SolanaM Unit := do
-  anchor_account counter, progId, COUNTER_SIZE, ACCOUNT_DISC
-  anchor_signer authority
-  anchor_has_one counter, OFF_AUTH, authority
+  UpdateCounter.validate counter authority progId
   let cur ← LeanSVM.AccountView.readDataU64 counter OFF_COUNT
   Geppetto.require (cur > 0) ProgramError.arithmeticOverflow
   LeanSVM.AccountView.writeDataU64 counter OFF_COUNT (cur - 1)

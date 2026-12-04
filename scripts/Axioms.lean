@@ -22,3 +22,5 @@ import GeppettoExamples.Proofs
 #print axioms GeppettoExamples.Proofs.escrow_entrypoint_rejects_empty_ix
 #print axioms GeppettoExamples.Proofs.escrow_refund_requires_maker_signer
 #print axioms GeppettoExamples.Proofs.anchor_counter_increment_security
+#print axioms GeppettoExamples.AnchorCounter.InitCounter.validate_sound
+#print axioms GeppettoExamples.AnchorCounter.UpdateCounter.validate_sound
