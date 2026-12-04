@@ -1,0 +1,8 @@
+import Geppetto
+import GeppettoExamples.HelloSolana
+import GeppettoExamples.CheckingAccounts
+import GeppettoExamples.Counter
+import GeppettoExamples.CloseAccount
+
+namespace GeppettoExamples
+end GeppettoExamples
