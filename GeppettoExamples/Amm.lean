@@ -72,16 +72,14 @@ abbrev OFF_BUMP    : UInt64 := Pool.off_bump
   -- Accounts: [payer(0), pool(1), mintA(2), mintB(3), lpMint(4), vaultA(5), vaultB(6), sysProg(7)]
   let (payer, pool, mintA, mintB, lpMint, vaultA, vaultB, sysProg, _ix, _) ←
     Input.parseStrict8 input ProgramError.invalidAccountData
-  Geppetto.AccountView.requireSigner payer
-  Geppetto.AccountView.requireWritable payer
-  Geppetto.AccountView.requireWritable pool
-  Geppetto.AccountView.requireEmpty pool
+  let payerM ← Geppetto.Safe.checkMutSigner payer
+  let poolE  ← Geppetto.Safe.checkEmpty pool
   Geppetto.AccountView.requireMinDataLen mintA Geppetto.Token.MINT_LEN
   Geppetto.AccountView.requireMinDataLen mintB Geppetto.Token.MINT_LEN
   Geppetto.AccountView.requireMinDataLen lpMint Geppetto.Token.MINT_LEN
   Geppetto.AccountView.requireMinDataLen vaultA Geppetto.Token.TOKEN_ACCOUNT_LEN
   Geppetto.AccountView.requireMinDataLen vaultB Geppetto.Token.TOKEN_ACCOUNT_LEN
-  Geppetto.System.checkProgram sysProg
+  let sysProgV ← Geppetto.Safe.checkSystemProg sysProg
   let (feeBps, off1) ← Geppetto.Slice.readU64 payloadPtr payloadLen 0
   let (bump, _) ← Geppetto.Slice.readU8 payloadPtr payloadLen off1
   Geppetto.require (feeBps < 10000) ProgramError.invalidInstructionData
@@ -94,7 +92,7 @@ abbrev OFF_BUMP    : UInt64 := Pool.off_bump
     tagBuf 4 (LeanSVM.AccountView.keyPtr mintA) 32 (LeanSVM.AccountView.keyPtr mintB) 32 bump
   let sbuf ← stackAlloc 96
   let signersArr ← writePoolSigner sbuf (LeanSVM.AccountView.keyPtr mintA) (LeanSVM.AccountView.keyPtr mintB) bump
-  Geppetto.System.createAccountSigned sysProg payer pool (Geppetto.System.rentExemptMinimum POOL_SIZE) POOL_SIZE progId signersArr 1
+  Geppetto.Safe.createAccountSigned sysProgV payerM poolE (Geppetto.System.rentExemptMinimum POOL_SIZE) POOL_SIZE progId signersArr 1
   LeanSVM.AccountView.writeDataU64 pool OFF_DISC POOL_DISC
   pubkeyCopy (LeanSVM.AccountView.dataPtr pool + OFF_MINT_A) (LeanSVM.AccountView.keyPtr mintA)
   pubkeyCopy (LeanSVM.AccountView.dataPtr pool + OFF_MINT_B) (LeanSVM.AccountView.keyPtr mintB)
@@ -107,15 +105,15 @@ abbrev OFF_BUMP    : UInt64 := Pool.off_bump
   -- Accounts: [user(0), pool(1), mintA(2), mintB(3), lpMint(4), vaultA(5), vaultB(6),
   --            userAtaA(7), userAtaB(8), userLpAta(9), tokProg(10)]
   parse_accounts input => [user, pool, mintA, mintB, lpMint, vaultA, vaultB, userAtaA, userAtaB, userLpAta, tokProg]
-  Geppetto.AccountView.requireSigner user
-  Geppetto.Token.checkProgramOr2022 tokProg
+  let userS     ← Geppetto.Safe.checkSigner user
+  let tokProgV  ← Geppetto.Safe.checkTokenOr2022Prog tokProg
   verifyPoolAccounts pool mintA mintB lpMint progId
-  Geppetto.AccountView.requireWritable lpMint
-  Geppetto.AccountView.requireWritable vaultA
-  Geppetto.AccountView.requireWritable vaultB
-  Geppetto.AccountView.requireWritable userAtaA
-  Geppetto.AccountView.requireWritable userAtaB
-  Geppetto.AccountView.requireWritable userLpAta
+  let lpMintW   ← Geppetto.Safe.checkWritable lpMint
+  let vaultAW   ← Geppetto.Safe.checkWritable vaultA
+  let vaultBW   ← Geppetto.Safe.checkWritable vaultB
+  let userAtaAW ← Geppetto.Safe.checkWritable userAtaA
+  let userAtaBW ← Geppetto.Safe.checkWritable userAtaB
+  let userLpW   ← Geppetto.Safe.checkWritable userLpAta
   let (amountA, off1) ← Geppetto.Slice.readU64 payloadPtr payloadLen 0
   let (amountB, off2) ← Geppetto.Slice.readU64 payloadPtr payloadLen off1
   let (minLp, _) ← Geppetto.Slice.readU64 payloadPtr payloadLen off2
@@ -134,12 +132,12 @@ abbrev OFF_BUMP    : UInt64 := Pool.off_bump
   Geppetto.require (lpToMint >= minLp && lpToMint > 0) (ProgramError.custom 6002)
   let decA ← Geppetto.Token.mintDecimals mintA
   let decB ← Geppetto.Token.mintDecimals mintB
-  Geppetto.Token.transferChecked tokProg userAtaA mintA vaultA user amountA decA
-  Geppetto.Token.transferChecked tokProg userAtaB mintB vaultB user amountB decB
+  Geppetto.Safe.tokenTransferChecked tokProgV userAtaAW mintA vaultAW userS amountA decA
+  Geppetto.Safe.tokenTransferChecked tokProgV userAtaBW mintB vaultBW userS amountB decB
   let bump ← LeanSVM.AccountView.readDataU8 pool OFF_BUMP
   let sbuf ← stackAlloc 96
   let signersArr ← writePoolSigner sbuf (LeanSVM.AccountView.keyPtr mintA) (LeanSVM.AccountView.keyPtr mintB) bump
-  Geppetto.Token.mintToExec tokProg lpMint userLpAta pool lpToMint signersArr 1
+  Geppetto.Token.mintToExec tokProgV.raw lpMintW.raw userLpW.raw pool lpToMint signersArr 1
 
 @[noinline] def handleSwap (input : Ptr) (payloadPtr payloadLen : UInt64) (progId : Ptr) :
     SolanaM Unit := do
@@ -200,15 +198,15 @@ abbrev OFF_BUMP    : UInt64 := Pool.off_bump
   -- Accounts: [user(0), pool(1), mintA(2), mintB(3), lpMint(4), vaultA(5), vaultB(6),
   --            userAtaA(7), userAtaB(8), userLpAta(9), tokProg(10)]
   parse_accounts input => [user, pool, mintA, mintB, lpMint, vaultA, vaultB, userAtaA, userAtaB, userLpAta, tokProg]
-  Geppetto.AccountView.requireSigner user
-  Geppetto.Token.checkProgramOr2022 tokProg
+  let userS     ← Geppetto.Safe.checkSigner user
+  let tokProgV  ← Geppetto.Safe.checkTokenOr2022Prog tokProg
   verifyPoolAccounts pool mintA mintB lpMint progId
-  Geppetto.AccountView.requireWritable lpMint
-  Geppetto.AccountView.requireWritable vaultA
-  Geppetto.AccountView.requireWritable vaultB
-  Geppetto.AccountView.requireWritable userAtaA
-  Geppetto.AccountView.requireWritable userAtaB
-  Geppetto.AccountView.requireWritable userLpAta
+  let lpMintW   ← Geppetto.Safe.checkWritable lpMint
+  let vaultAW   ← Geppetto.Safe.checkWritable vaultA
+  let vaultBW   ← Geppetto.Safe.checkWritable vaultB
+  let userAtaAW ← Geppetto.Safe.checkWritable userAtaA
+  let userAtaBW ← Geppetto.Safe.checkWritable userAtaB
+  let userLpW   ← Geppetto.Safe.checkWritable userLpAta
   let (lpAmount, off1) ← Geppetto.Slice.readU64 payloadPtr payloadLen 0
   let (minA, off2) ← Geppetto.Slice.readU64 payloadPtr payloadLen off1
   let (minB, _) ← Geppetto.Slice.readU64 payloadPtr payloadLen off2
@@ -220,14 +218,14 @@ abbrev OFF_BUMP    : UInt64 := Pool.off_bump
   let amountA ← Geppetto.Math.mulDiv64 lpAmount resA lpSupply
   let amountB ← Geppetto.Math.mulDiv64 lpAmount resB lpSupply
   Geppetto.require (amountA >= minA && amountB >= minB) (ProgramError.custom 6004)
-  Geppetto.Token.burn tokProg userLpAta lpMint user lpAmount
+  Geppetto.Safe.tokenBurn tokProgV userLpW lpMintW userS lpAmount
   let bump ← LeanSVM.AccountView.readDataU8 pool OFF_BUMP
   let sbuf ← stackAlloc 96
   let signersArr ← writePoolSigner sbuf (LeanSVM.AccountView.keyPtr mintA) (LeanSVM.AccountView.keyPtr mintB) bump
   let decA ← Geppetto.Token.mintDecimals mintA
   let decB ← Geppetto.Token.mintDecimals mintB
-  Geppetto.Token.transferCheckedSigned tokProg vaultA mintA userAtaA pool amountA decA signersArr 1
-  Geppetto.Token.transferCheckedSigned tokProg vaultB mintB userAtaB pool amountB decB signersArr 1
+  Geppetto.Token.transferCheckedSigned tokProgV.raw vaultAW.raw mintA userAtaAW.raw pool amountA decA signersArr 1
+  Geppetto.Token.transferCheckedSigned tokProgV.raw vaultBW.raw mintB userAtaBW.raw pool amountB decB signersArr 1
 
 def entrypoint (input : Ptr) : SolanaM Unit := do
   let (_numAccs, _cursor, ixPtr, ixLen, progId) ← Geppetto.Entrypoint.lazyHeader input

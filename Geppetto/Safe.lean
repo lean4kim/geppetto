@@ -48,6 +48,11 @@ structure TokenProgView where
   private mk ::
   raw : AccountView
 
+/-- An `AccountView` verified to be owned by `progId` with exact byte length. -/
+structure OwnedView where
+  private mk ::
+  raw : AccountView
+
 /-! ### Capability Constructors (Perform Runtime Check Once) -/
 
 @[inline] def checkSigner (acc : AccountView)
@@ -82,6 +87,11 @@ structure TokenProgView where
   Geppetto.Token.checkProgramOr2022 acc
   return ⟨acc⟩
 
+@[inline] def checkOwned (acc : AccountView) (progId : Ptr) (space : UInt64) : SolanaM OwnedView := do
+  Geppetto.AccountView.requireOwner acc progId
+  Geppetto.AccountView.requireDataLen acc space
+  return ⟨acc⟩
+
 /-! ### Capability-Enforced CPIs (Impossible to Call Without Verified Capabilities) -/
 
 /-- Type-safe System transfer: requires verified `SystemProgView`, `MutSignerView`, and `WritableView`. -/
@@ -108,5 +118,23 @@ structure TokenProgView where
 @[inline] def tokenBurn (tokProg : TokenProgView) (account mint : WritableView)
     (authority : SignerView) (amount : UInt64) : SolanaM Unit :=
   Geppetto.Token.burn tokProg.raw account.raw mint.raw authority.raw amount
+
+/-- Type-safe PDA-signed `TransferChecked`: requires verified `TokenProgView`, `WritableView` source/dest,
+    and `OwnedView` PDA authority. -/
+@[inline] def tokenTransferCheckedSigned (tokProg : TokenProgView) (source : WritableView)
+    (mint : AccountView) (dest : WritableView) (pdaAuthority : OwnedView)
+    (amount : UInt64) (decimals : UInt8) (signersPtr signersLen : UInt64) : SolanaM Unit :=
+  Geppetto.Token.transferCheckedSigned tokProg.raw source.raw mint dest.raw pdaAuthority.raw amount decimals signersPtr signersLen
+
+/-- Type-safe PDA-signed `MintTo`: requires verified `TokenProgView`, `WritableView` mint/dest,
+    and `OwnedView` PDA mint authority. -/
+@[inline] def tokenMintToSigned (tokProg : TokenProgView) (mint dest : WritableView)
+    (pdaAuthority : OwnedView) (amount : UInt64) (signersPtr signersLen : UInt64) : SolanaM Unit :=
+  Geppetto.Token.mintToExec tokProg.raw mint.raw dest.raw pdaAuthority.raw amount signersPtr signersLen
+
+/-- Type-safe SPL Token `CloseAccount` signed by `authority`. -/
+@[inline] def tokenCloseAccount (tokProg : TokenProgView) (account dest : WritableView)
+    (authority : AccountView) (signersPtr signersLen : UInt64 := 0) : SolanaM Unit :=
+  Geppetto.Token.closeAccountExec tokProg.raw account.raw dest.raw authority signersPtr signersLen
 
 end Geppetto.Safe
