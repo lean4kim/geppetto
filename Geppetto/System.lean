@@ -5,6 +5,7 @@
 import LeanSVM
 import Geppetto.Error
 import Geppetto.Cpi
+import Geppetto.Sysvar
 
 namespace Geppetto.System
 
@@ -83,13 +84,14 @@ open LeanSVM.CPI
   writeInstruction buf (LeanSVM.AccountView.keyPtr sysProg) metas 2 data 52
   Geppetto.Cpi.invokeSigned buf infos 2 signersPtr signersLen
 
-/-- Rent-exempt PDA creation via `Transfer + Allocate + Assign` (immune to pre-funding griefing). -/
+/-- Rent-exempt PDA creation via `Transfer + Allocate + Assign` (immune to pre-funding griefing),
+    computing the required minimum balance from the live `Rent` sysvar. -/
 @[noinline] def createPdaAccount (sysProg payer pdaAcc : AccountView)
     (ownerProgIdPtr : Ptr) (space : UInt64)
     (signersPtr signersLen : UInt64) : SolanaM Unit := do
   checkProgram sysProg
   let curLam ← LeanSVM.AccountView.lamports pdaAcc
-  let minRent := rentExemptMinimum space
+  let minRent ← Geppetto.Sysvar.Rent.minimumBalance space
   if curLam < minRent then
     transfer sysProg payer pdaAcc (minRent - curLam)
   -- Allocate (opcode 8): 40B ix + 16B meta + 56B info + 12B data = 124 -> 128B

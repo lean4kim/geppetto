@@ -44,7 +44,7 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
     let (owner, vaultState, sysProg, _ix, _) ←
       Input.parseStrict3 input ProgramError.invalidAccountData
     let ownerV      ← Geppetto.Safe.checkMutSigner owner
-    let vaultStateE ← Geppetto.Safe.checkEmpty vaultState
+    let vaultStateE ← Geppetto.Safe.checkAllocatable vaultState
     let sysProgV    ← Geppetto.Safe.checkSystemProg sysProg
     let (unlockTs, off1) ← Geppetto.Slice.readU64 payloadPtr payloadLen 0
     Geppetto.require ((unlockTs >>> 63) == 0) ProgramError.invalidInstructionData
@@ -53,7 +53,7 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
     let sbuf ← stackAlloc 80
     writeVaultTag sbuf
     let signersArr ← Geppetto.Cpi.writeSignerSeeds3 (sbuf + 8) sbuf 5 (LeanSVM.AccountView.keyPtr ownerV.raw) 32 bump
-    Geppetto.System.createPdaAccount sysProgV.raw ownerV.raw vaultStateE.raw progId VAULT_STATE_SIZE signersArr 1
+    Geppetto.Safe.createPdaAccount sysProgV ownerV vaultStateE progId VAULT_STATE_SIZE signersArr 1
     pubkeyCopy (LeanSVM.AccountView.dataPtr vaultStateE.raw + OFF_OWNER) (LeanSVM.AccountView.keyPtr ownerV.raw)
     LeanSVM.AccountView.writeDataU64 vaultStateE.raw OFF_UNLOCK_TS unlockTs
     LeanSVM.AccountView.writeDataU8 vaultStateE.raw OFF_BUMP bump

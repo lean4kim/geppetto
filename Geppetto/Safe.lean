@@ -42,6 +42,12 @@ structure EmptyView where
   private mk ::
   raw : AccountView
 
+/-- An `AccountView` verified to be writable, zero-data (`data_len = 0`), and System-owned
+    (allowing preexisting lamports for prefund-safe PDA initialization). -/
+structure AllocatableView where
+  private mk ::
+  raw : AccountView
+
 /-- An `AccountView` verified to be the System Program (`11111111111111111111111111111111`). -/
 structure SystemProgView where
   private mk ::
@@ -88,6 +94,12 @@ structure PdaView where
   Geppetto.AccountView.requireEmpty acc
   return ⟨acc⟩
 
+@[inline] def checkAllocatable (acc : AccountView) : SolanaM AllocatableView := do
+  Geppetto.AccountView.requireNonDup acc
+  Geppetto.AccountView.requireWritable acc
+  Geppetto.AccountView.requireZeroDataSystem acc
+  return ⟨acc⟩
+
 @[inline] def checkSystemProg (acc : AccountView) : SolanaM SystemProgView := do
   Geppetto.System.checkProgram acc
   return ⟨acc⟩
@@ -131,6 +143,12 @@ structure PdaView where
     (newAcc : EmptyView) (lamports space : UInt64) (ownerProgIdPtr : Ptr)
     (signersPtr signersLen : UInt64) : SolanaM Unit :=
   Geppetto.System.createAccountSigned sysProg.raw payer.raw newAcc.raw lamports space ownerProgIdPtr signersPtr signersLen
+
+/-- Type-safe prefund-resilient PDA creation (`Transfer + Allocate + Assign` via live `Rent` sysvar). -/
+@[inline] def createPdaAccount (sysProg : SystemProgView) (payer : MutSignerView)
+    (newAcc : AllocatableView) (ownerProgIdPtr : Ptr) (space : UInt64)
+    (signersPtr signersLen : UInt64) : SolanaM Unit :=
+  Geppetto.System.createPdaAccount sysProg.raw payer.raw newAcc.raw ownerProgIdPtr space signersPtr signersLen
 
 /-- Type-safe SPL Token / Token-2022 `TransferChecked`: requires verified `TokenProgView`,
     `WritableView` source/dest, and `SignerView` authority. -/

@@ -302,10 +302,75 @@ theorem requireEmpty_ok (acc : LeanSVM.AccountView) (err : UInt64) (s s' : SvmSt
 /-! ### 5. `solana_vc` & `solana_bind` Verification Condition Tactic -/
 
 
+theorem requireZeroDataSystem_pure (acc : LeanSVM.AccountView) (err : UInt64) :
+    PureM (Geppetto.AccountView.requireZeroDataSystem acc err) := by
+  unfold AccountView.requireZeroDataSystem LeanSVM.AccountView.dataLen
+  exact PureM.bind (PureM.rawLoadU64 _) (fun _ =>
+    PureM.bind (LeanSVM.Verify.PureM.loadU64 _ 0) (fun _ =>
+      PureM.bind (LeanSVM.Verify.PureM.loadU64 _ 8) (fun _ =>
+        PureM.bind (LeanSVM.Verify.PureM.loadU64 _ 16) (fun _ =>
+          PureM.bind (LeanSVM.Verify.PureM.loadU64 _ 24) (fun _ => PureM.require _ _)))))
+
+theorem requireZeroDataSystem_ok (acc : LeanSVM.AccountView) (err : UInt64) (s s' : SvmState)
+    (h : AccountView.requireZeroDataSystem acc err s = .ok () s') :
+    s.readU64 (acc + ABI.accDataLenOffset) = 0 ∧
+    s.readU64 (acc + ABI.accOwnerOffset) = 0 ∧
+    s.readU64 (acc + (ABI.accOwnerOffset + 8)) = 0 ∧
+    s.readU64 (acc + (ABI.accOwnerOffset + 16)) = 0 ∧
+    s.readU64 (acc + (ABI.accOwnerOffset + 24)) = 0 := by
+  unfold AccountView.requireZeroDataSystem LeanSVM.AccountView.dataLen LeanSVM.AccountView.ownerPtr at h
+  dsimp only [bind, SolanaM.bind] at h
+  unfold LeanSVM.loadU64 at h
+  unfold LeanSVM.rawLoadU64 SolanaM.require at h
+  dsimp only at h
+  by_cases hok : ((((s.readU64 (acc + ABI.accDataLenOffset) == 0 &&
+      s.readU64 (acc + ABI.accOwnerOffset + 0) == 0) &&
+      s.readU64 (acc + ABI.accOwnerOffset + 8) == 0) &&
+      s.readU64 (acc + ABI.accOwnerOffset + 16) == 0) &&
+      s.readU64 (acc + ABI.accOwnerOffset + 24) == 0) = true
+  · simp only [Bool.and_eq_true, beq_iff_eq] at hok
+    exact ⟨hok.1.1.1.1, by simpa using hok.1.1.1.2, by simpa [UInt64.add_assoc] using hok.1.1.2,
+      by simpa [UInt64.add_assoc] using hok.1.2, by simpa [UInt64.add_assoc] using hok.2⟩
+  · rw [Bool.eq_false_iff.mpr hok] at h; simp [SolanaM.fail] at h
+
 theorem requireNonDup_pure (acc : LeanSVM.AccountView) (err : UInt64) :
     PureM (Geppetto.AccountView.requireNonDup acc err) := by
   unfold Geppetto.AccountView.requireNonDup LeanSVM.AccountView.requireNonDup
   exact PureM.bind (PureM.rawLoadU8 _) (fun _ => PureM.require _ _)
+
+theorem safe_checkAllocatable_pure (acc : LeanSVM.AccountView) :
+    PureM (Geppetto.Safe.checkAllocatable acc) := by
+  unfold Geppetto.Safe.checkAllocatable
+  exact PureM.bind (requireNonDup_pure acc _) (fun _ =>
+    PureM.bind (requireWritable_pure acc _) (fun _ =>
+      PureM.bind (requireZeroDataSystem_pure acc _) (fun _ => PureM.pure _)))
+
+theorem safe_checkAllocatable_ok (acc : LeanSVM.AccountView)
+    (v : Geppetto.Safe.AllocatableView) (s s' : SvmState)
+    (h : Geppetto.Safe.checkAllocatable acc s = .ok v s') :
+    s.readU8 (acc + ABI.accIsWritableOffset) ≠ 0 ∧
+    s.readU64 (acc + ABI.accDataLenOffset) = 0 ∧
+    s.readU64 (acc + ABI.accOwnerOffset) = 0 ∧ v.raw = acc := by
+  unfold Geppetto.Safe.checkAllocatable at h
+  dsimp only [Bind.bind, SolanaM.bind] at h
+  cases hd : Geppetto.AccountView.requireNonDup acc ProgramError.invalidAccountData s with
+  | err _ _ => rw [hd] at h; cases h
+  | ok _ s0 =>
+    rw [hd] at h; dsimp only at h
+    have hs0 : s0 = s := requireNonDup_pure acc _ s () s0 hd
+    rw [hs0] at h
+    cases hw : Geppetto.AccountView.requireWritable acc ProgramError.invalidAccountData s with
+    | err _ _ => rw [hw] at h; cases h
+    | ok _ s1 =>
+      rw [hw] at h; dsimp only at h
+      rcases (requireWritable_ok_iff acc _ s s1).mp hw with ⟨rfl, hWrt⟩
+      cases hz : Geppetto.AccountView.requireZeroDataSystem acc ProgramError.accountAlreadyInitialized s1 with
+      | err _ _ => rw [hz] at h; cases h
+      | ok _ s2 =>
+        rw [hz] at h; simp only [Pure.pure, SolanaM.pure] at h
+        cases h
+        rcases requireZeroDataSystem_ok acc _ s1 s' hz with ⟨hLen, hOwn0, _⟩
+        exact ⟨hWrt, hLen, hOwn0, rfl⟩
 
 
 theorem safe_checkSigner_pure (acc : LeanSVM.AccountView) (err : UInt64) :
@@ -667,6 +732,11 @@ elab "solana_vc_step " h:ident : tactic => Lean.Elab.Tactic.withMainContext do
     Lean.Elab.Tactic.evalTactic (← `(tactic|
       (rcases Geppetto.Verify.seq_val_ok (Geppetto.Verify.safe_checkEmpty_pure _)
         (fun s _ v he => Geppetto.Verify.safe_checkEmpty_ok _ v s _ he) $h with ⟨_v, ⟨_, _, _, _hraw⟩, $h⟩
+       try simp only [_hraw] at $h:ident)))
+  | some ``Geppetto.Safe.checkAllocatable =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      (rcases Geppetto.Verify.seq_val_ok (Geppetto.Verify.safe_checkAllocatable_pure _)
+        (fun s _ v ha => Geppetto.Verify.safe_checkAllocatable_ok _ v s _ ha) $h with ⟨_v, ⟨_, _, _, _hraw⟩, $h⟩
        try simp only [_hraw] at $h:ident)))
   | some ``Geppetto.Safe.checkOwned =>
     Lean.Elab.Tactic.evalTactic (← `(tactic|

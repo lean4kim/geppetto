@@ -105,7 +105,7 @@ abbrev IX_REFUND : UInt8 := 2
   let (maker, escrow, mintA, mintB, makerAtaA, vault, sysProg, tokProg, _ix, _) ←
     Input.parseStrict8 input ProgramError.invalidAccountData
   let makerM     ← Geppetto.Safe.checkMutSigner maker
-  let escrowE    ← Geppetto.Safe.checkEmpty escrow
+  let escrowE    ← Geppetto.Safe.checkAllocatable escrow
   let makerAtaAW ← Geppetto.Safe.checkWritable makerAtaA
   let vaultW     ← Geppetto.Safe.checkWritable vault
   let sysProgV   ← Geppetto.Safe.checkSystemProg sysProg
@@ -121,7 +121,7 @@ abbrev IX_REFUND : UInt8 := 2
   verifyEscrowPda (LeanSVM.AccountView.keyPtr escrowE.raw) (LeanSVM.AccountView.keyPtr makerM.raw) progId seed bump
   let sbuf ← stackAlloc 104
   let signersArr ← writeEscrowSigner sbuf (LeanSVM.AccountView.keyPtr makerM.raw) seed bump
-  Geppetto.System.createPdaAccount sysProgV.raw makerM.raw escrowE.raw progId ESCROW_SIZE signersArr 1
+  Geppetto.Safe.createPdaAccount sysProgV makerM escrowE progId ESCROW_SIZE signersArr 1
   -- Write Escrow state
   LeanSVM.AccountView.writeDataU64 escrowE.raw OFF_SEED seed
   pubkeyCopy (LeanSVM.AccountView.dataPtr escrowE.raw + OFF_MAKER)  (LeanSVM.AccountView.keyPtr makerM.raw)

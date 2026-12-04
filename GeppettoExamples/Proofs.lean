@@ -193,7 +193,7 @@ theorem tokenVault_withdraw_requires_unlocked_and_owner
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hts
       exact hts.2
 
-/-- `Escrow.handleMake` only succeeds if `maker` signed, `escrow` is empty (`data_len = 0, lamports = 0`),
+/-- `Escrow.handleMake` only succeeds if `maker` signed, `escrow` is zero-data System-owned (`data_len = 0, owner[0..8) = 0`),
     and both `receive > 0` and `deposit > 0`. -/
 theorem escrow_make_requires_nonzero_and_empty (input : Ptr) (payloadPtr payloadLen : UInt64)
     (progId : Ptr) (s s1 s' : SvmState)
@@ -208,7 +208,7 @@ theorem escrow_make_requires_nonzero_and_empty (input : Ptr) (payloadPtr payload
     (h : GeppettoExamples.Escrow.handleMake input payloadPtr payloadLen progId s = .ok () s') :
     s1.readU8 (maker + ABI.accIsSignerOffset) ≠ 0 ∧
       s1.readU64 (escrow + ABI.accDataLenOffset) = 0 ∧
-      s1.readU64 (escrow + ABI.accLamportsOffset) = 0 ∧
+      s1.readU64 (escrow + ABI.accOwnerOffset) = 0 ∧
       receive > 0 ∧ deposit > 0 := by
   unfold GeppettoExamples.Escrow.handleMake at h
   solana_bind h with hParse

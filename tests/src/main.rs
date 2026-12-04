@@ -1276,7 +1276,48 @@ fn test_security_regressions() {
         );
     }
 
-    println!("[PASS] security_regressions (H4 re-init, H1 LP mint, C1 fake vault, C2 fake dest, H3 quote, M5 isqrt128)");
+    // 5. M4: Prefunded PDA accounts (non-zero lamports, zero data, System-owned) do NOT block AMM init
+    {
+        let mut svm = LiteSVM::new();
+        let prog_id = Address::new_unique();
+        load_so(&mut svm, prog_id, "amm.so");
+        let payer = new_funded_account(&mut svm, 5_000_000_000);
+        let mint_a = create_spl_mint(&mut svm, &payer.pubkey(), 6);
+        let mint_b = create_spl_mint(&mut svm, &payer.pubkey(), 6);
+        let (pool, bump) =
+            Address::find_program_address(&[b"pool", mint_a.as_ref(), mint_b.as_ref()], &prog_id);
+        // Griefing attempt: prefund `pool` with 1_000_000 lamports (> 0-byte rent minimum) before init
+        svm.airdrop(&pool, 1_000_000).unwrap();
+        let lp_mint = create_spl_mint(&mut svm, &pool, 6);
+        let vault_a = create_spl_token_account(&mut svm, &mint_a, &pool, 0);
+        let vault_b = create_spl_token_account(&mut svm, &mint_b, &pool, 0);
+
+        let mut init_d = vec![0u8];
+        init_d.extend_from_slice(&30u64.to_le_bytes());
+        init_d.push(bump);
+        send_ix(
+            &mut svm,
+            &payer,
+            &[&payer],
+            Instruction::new_with_bytes(
+                prog_id,
+                &init_d,
+                vec![
+                    AccountMeta::new(payer.pubkey(), true),
+                    AccountMeta::new(pool, false),
+                    AccountMeta::new_readonly(mint_a, false),
+                    AccountMeta::new_readonly(mint_b, false),
+                    AccountMeta::new_readonly(lp_mint, false),
+                    AccountMeta::new_readonly(vault_a, false),
+                    AccountMeta::new_readonly(vault_b, false),
+                    AccountMeta::new_readonly(system_program_id(), false),
+                ],
+            ),
+        )
+        .expect("prefunded AMM pool init must succeed");
+    }
+
+    println!("[PASS] security_regressions (H4 re-init, H1 LP mint, C1 fake vault, C2 fake dest, H3 quote, M5 isqrt128, M4 prefund)");
 }
 
 fn main() {

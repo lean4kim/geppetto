@@ -90,12 +90,12 @@ abbrev OFF_BOOTSTRAPPED : UInt64 := Pool.off_bootstrapped
   let (payer, pool, mintA, mintB, lpMint, vaultA, vaultB, sysProg, _ix, _) ←
     Input.parseStrict8 input ProgramError.invalidAccountData
   let payerM ← Geppetto.Safe.checkMutSigner payer
-  let poolE  ← Geppetto.Safe.checkEmpty pool
+  let poolA  ← Geppetto.Safe.checkAllocatable pool
   Geppetto.Token.requireMintInitialized mintA
   Geppetto.Token.requireMintInitialized mintB
-  Geppetto.Token.requireFreshLpMint lpMint (LeanSVM.AccountView.keyPtr poolE.raw)
-  Geppetto.Token.requireVaultClean vaultA (LeanSVM.AccountView.keyPtr mintA) (LeanSVM.AccountView.keyPtr poolE.raw)
-  Geppetto.Token.requireVaultClean vaultB (LeanSVM.AccountView.keyPtr mintB) (LeanSVM.AccountView.keyPtr poolE.raw)
+  Geppetto.Token.requireFreshLpMint lpMint (LeanSVM.AccountView.keyPtr poolA.raw)
+  Geppetto.Token.requireVaultClean vaultA (LeanSVM.AccountView.keyPtr mintA) (LeanSVM.AccountView.keyPtr poolA.raw)
+  Geppetto.Token.requireVaultClean vaultB (LeanSVM.AccountView.keyPtr mintB) (LeanSVM.AccountView.keyPtr poolA.raw)
   let sysProgV ← Geppetto.Safe.checkSystemProg sysProg
   let (feeBps, off1) ← Geppetto.Slice.readU64 payloadPtr payloadLen 0
   let (bump, _) ← Geppetto.Slice.readU8 payloadPtr payloadLen off1
@@ -105,11 +105,11 @@ abbrev OFF_BOOTSTRAPPED : UInt64 := Pool.off_bootstrapped
   -- Verify pool PDA: ["pool", mintA, mintB, [bump]]
   let tagBuf ← stackAlloc 8
   writePoolTag tagBuf
-  Geppetto.Pda.requirePda3 (LeanSVM.AccountView.keyPtr pool) progId
+  Geppetto.Pda.requirePda3 (LeanSVM.AccountView.keyPtr poolA.raw) progId
     tagBuf 4 (LeanSVM.AccountView.keyPtr mintA) 32 (LeanSVM.AccountView.keyPtr mintB) 32 bump
   let sbuf ← stackAlloc 96
   let signersArr ← writePoolSigner sbuf (LeanSVM.AccountView.keyPtr mintA) (LeanSVM.AccountView.keyPtr mintB) bump
-  Geppetto.Safe.createAccountSigned sysProgV payerM poolE (Geppetto.System.rentExemptMinimum POOL_SIZE) POOL_SIZE progId signersArr 1
+  Geppetto.Safe.createPdaAccount sysProgV payerM poolA progId POOL_SIZE signersArr 1
   LeanSVM.AccountView.writeDataU64 pool OFF_DISC POOL_DISC
   pubkeyCopy (LeanSVM.AccountView.dataPtr pool + OFF_MINT_A) (LeanSVM.AccountView.keyPtr mintA)
   pubkeyCopy (LeanSVM.AccountView.dataPtr pool + OFF_MINT_B) (LeanSVM.AccountView.keyPtr mintB)

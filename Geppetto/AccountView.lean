@@ -65,6 +65,32 @@ open LeanSVM
   let lam ← LeanSVM.AccountView.lamports acc
   SolanaM.require (len == 0 && lam == 0) err
 
+/-- Require that `acc` has zero data (`data_len == 0`) and is owned by the System Program
+    (all-zero 32-byte pubkey), allowing preexisting lamports (immune to prefund griefing). -/
+@[inline] def requireZeroDataSystem (acc : AccountView)
+    (err : UInt64 := ProgramError.accountAlreadyInitialized) : SolanaM Unit := do
+  let len ← LeanSVM.AccountView.dataLen acc
+  let o := LeanSVM.AccountView.ownerPtr acc
+  let w0 ← loadU64 o 0
+  let w1 ← loadU64 o 8
+  let w2 ← loadU64 o 16
+  let w3 ← loadU64 o 24
+  SolanaM.require (len == 0 && w0 == 0 && w1 == 0 && w2 == 0 && w3 == 0) err
+
+abbrev MAX_PERMITTED_DATA_INCREASE : UInt64 := 10240
+
+/-- Resize `acc`'s logical data length in place (`data_len := newLen`), enforcing Agave's
+    `MAX_PERMITTED_DATA_INCREASE` (10 KiB) growth cap and zero-filling newly exposed bytes.
+    Note: call after parsing all subsequent accounts so `nextCursor` strides are unaffected. -/
+@[noinline] def resize (acc : AccountView) (newLen : UInt64) : SolanaM Unit := do
+  requireWritable acc
+  let curLen ← LeanSVM.AccountView.dataLen acc
+  if newLen > curLen then do
+    let delta := newLen - curLen
+    SolanaM.require (delta <= MAX_PERMITTED_DATA_INCREASE) ProgramError.invalidAccountData
+    sysMemset (LeanSVM.AccountView.dataPtr acc + curLen) 0 delta
+  rawStoreU64 (acc + ABI.accDataLenOffset) newLen
+
 /-- Require that `acc` is executable (`IncorrectProgramId` by default). -/
 @[inline] def requireExecutable (acc : AccountView)
     (err : UInt64 := ProgramError.incorrectProgramId) : SolanaM Unit := do
@@ -83,11 +109,11 @@ open LeanSVM
   LeanSVM.AccountView.setLamports src (srcLam - amount)
   LeanSVM.AccountView.setLamports dst newDst
 
-/-- Safely close a program-owned account `target` by:
+/-- Safely close a program-owned account `target` in O(1) by:
     1. Draining all lamports from `target` to `recipient`
-    2. Zeroing `target`'s data bytes
+    2. Zeroing the 8-byte discriminator prefix (if `data_len >= 8`) and setting `data_len := 0`
     3. Re-assigning `target.owner` to the System Program (32 zero bytes).
-    Prevents account resurrection attacks within the same transaction. -/
+    Note: call after parsing all subsequent accounts so `nextCursor` strides are unaffected. -/
 @[noinline] def close (target recipient : AccountView) : SolanaM Unit := do
   requireWritable target
   requireWritable recipient
@@ -99,7 +125,9 @@ open LeanSVM
   LeanSVM.AccountView.setLamports target 0
   LeanSVM.AccountView.setLamports recipient newRecLam
   let dlen ← LeanSVM.AccountView.dataLen target
-  Geppetto.Slice.zeroBytes (LeanSVM.AccountView.dataPtr target) dlen 0
+  if dlen >= 8 then
+    rawStoreU64 (LeanSVM.AccountView.dataPtr target) 0
+  rawStoreU64 (target + ABI.accDataLenOffset) 0
   -- Assign owner to System Program (all-zero 32-byte pubkey)
   let owner := LeanSVM.AccountView.ownerPtr target
   rawStoreU64 owner 0
