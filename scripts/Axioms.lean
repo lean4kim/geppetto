@@ -15,7 +15,10 @@ import GeppettoExamples.Proofs
 #print axioms Geppetto.Verify.requireWritable_ok_iff
 #print axioms Geppetto.Verify.requireDataLen_ok_iff
 #print axioms Geppetto.Verify.requireOwner_ok_iff
+#print axioms Geppetto.Verify.transferLamports_spec
+#print axioms Geppetto.Verify.close_requires_writable_and_no_overflow
 #print axioms GeppettoExamples.Proofs.counter_handleInc_security
 #print axioms GeppettoExamples.Proofs.counter_handleDec_security
 #print axioms GeppettoExamples.Proofs.escrow_entrypoint_rejects_empty_ix
 #print axioms GeppettoExamples.Proofs.escrow_refund_requires_maker_signer
+#print axioms GeppettoExamples.Proofs.anchor_counter_increment_security

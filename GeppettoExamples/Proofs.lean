@@ -6,6 +6,7 @@
 import Geppetto.Verify
 import GeppettoExamples.Counter
 import GeppettoExamples.Escrow
+import GeppettoExamples.AnchorCounter
 
 namespace GeppettoExamples.Proofs
 
@@ -196,5 +197,71 @@ theorem escrow_refund_requires_maker_signer (input progId : Ptr) (s s' : SvmStat
               rcases (Geppetto.Verify.requireDataLen_ok_iff _ _ _ s1 s6).mp hl with ⟨_, hLen⟩
               exact ⟨maker, escrow, mintA, vault, makerAtaA, tokProg, ix, pId, s1,
                 rfl, hSig, hWrtMaker, hOwn, hLen⟩
+
+/-! ### 3. AnchorCounter Security Theorem -/
+
+/-- `AnchorCounter.increment` enforces writable `counter`, owned by `progId`, exact size `48`,
+    matching `ACCOUNT_DISC` at offset `0`, `authority` signer, and `has_one` authority. -/
+theorem anchor_counter_increment_security (counter authority : LeanSVM.AccountView) (progId : Ptr)
+    (s s' : SvmState)
+    (h : GeppettoExamples.AnchorCounter.increment counter authority progId s = .ok () s') :
+    s.readU8 (counter + ABI.accIsWritableOffset) ≠ 0 ∧
+    readPubkey s (counter + ABI.accOwnerOffset) = readPubkey s progId ∧
+    s.readU64 (counter + ABI.accDataLenOffset) = GeppettoExamples.AnchorCounter.COUNTER_SIZE ∧
+    s.readU64 (counter + ABI.accDataOffset) = GeppettoExamples.AnchorCounter.ACCOUNT_DISC ∧
+    s.readU8 (authority + ABI.accIsSignerOffset) ≠ 0 ∧
+    readPubkey s (LeanSVM.AccountView.dataPtr counter + GeppettoExamples.AnchorCounter.OFF_AUTH) =
+      readPubkey s (LeanSVM.AccountView.keyPtr authority) := by
+  unfold GeppettoExamples.AnchorCounter.increment Geppetto.Anchor.requireAccount
+    Geppetto.Anchor.requireDiscriminator Geppetto.Anchor.requireHasOne at h
+  dsimp only [bind, SolanaM.bind] at h
+  cases hw : Geppetto.AccountView.requireWritable counter Geppetto.ProgramError.invalidAccountData s with
+  | err _ _ => rw [hw] at h; cases h
+  | ok _ sw =>
+    rw [hw] at h; dsimp only at h
+    rcases (Geppetto.Verify.requireWritable_ok_iff _ _ s sw).mp hw with ⟨hsw, hWrt⟩
+    rw [hsw] at h
+    cases ho : Geppetto.AccountView.requireOwner counter progId Geppetto.ProgramError.illegalOwner s with
+    | err _ _ => rw [ho] at h; cases h
+    | ok _ so =>
+      rw [ho] at h; dsimp only at h
+      rcases (Geppetto.Verify.requireOwner_ok_iff _ _ _ s so).mp ho with ⟨hso, hOwn⟩
+      rw [hso] at h
+      cases hl : Geppetto.AccountView.requireDataLen counter GeppettoExamples.AnchorCounter.COUNTER_SIZE
+          Geppetto.ProgramError.accountDataTooSmall s with
+      | err _ _ => rw [hl] at h; cases h
+      | ok _ sl =>
+        rw [hl] at h; dsimp only at h
+        rcases (Geppetto.Verify.requireDataLen_ok_iff _ _ _ s sl).mp hl with ⟨hsl, hLen⟩
+        rw [hsl] at h
+        unfold LeanSVM.AccountView.readDataU64 LeanSVM.rawLoadU64 at h
+        dsimp only at h
+        unfold SolanaM.require at h
+        by_cases hdisc : s.readU64 (counter + (ABI.accDataOffset + 0)) = GeppettoExamples.AnchorCounter.ACCOUNT_DISC
+        · have hdiscT : (s.readU64 (counter + (ABI.accDataOffset + 0)) ==
+              GeppettoExamples.AnchorCounter.ACCOUNT_DISC) = true := beq_iff_eq.mpr hdisc
+          rw [hdiscT] at h; simp [SolanaM.pure] at h
+          cases hs : Geppetto.AccountView.requireSigner authority
+              Geppetto.ProgramError.missingRequiredSignature s with
+          | err _ _ => rw [hs] at h; cases h
+          | ok _ ss =>
+            rw [hs] at h; dsimp only at h
+            rcases (Geppetto.Verify.requireSigner_ok_iff _ _ s ss).mp hs with ⟨hss, hSig⟩
+            rw [hss] at h
+            cases hpe : pubkeyEq (LeanSVM.AccountView.dataPtr counter + GeppettoExamples.AnchorCounter.OFF_AUTH)
+                (LeanSVM.AccountView.keyPtr authority) s with
+            | err _ _ => rw [hpe] at h; cases h
+            | ok okAuth sp =>
+              rw [hpe] at h; dsimp only at h
+              have hspec := (LeanSVM.Verify.pubkeyEq_ok_iff _ _ okAuth s sp).mp hpe
+              rw [hspec.2] at h
+              cases okAuth
+              · simp [SolanaM.fail] at h
+              · refine ⟨hWrt, hOwn, hLen, ?_, hSig, ?_⟩
+                · simpa using hdisc
+                · exact of_decide_eq_true (by simpa using hspec.1.symm)
+        · have hdiscF : (s.readU64 (counter + (ABI.accDataOffset + 0)) ==
+              GeppettoExamples.AnchorCounter.ACCOUNT_DISC) = false := beq_false_of_ne hdisc
+          rw [hdiscF] at h; simp [SolanaM.fail] at h
 
 end GeppettoExamples.Proofs

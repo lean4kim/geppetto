@@ -186,4 +186,59 @@ theorem requireOwner_ok_iff (acc : LeanSVM.AccountView) (ownerPtr err : UInt64) 
         ⟨(decide_eq_true (by simpa [LeanSVM.AccountView.ownerPtr] using hpk)).symm, rfl⟩
     rw [hs', hpe]; rfl
 
+/-! ### 3. Lamport Transfer, Account Close & Anchor Constraint Specs -/
+
+theorem transferLamports_spec (src dst : LeanSVM.AccountView) (amount : UInt64) (s s' : SvmState)
+    (h : Geppetto.AccountView.transferLamports src dst amount s = .ok () s') :
+    let srcLam := s.readU64 (src + ABI.accLamportsOffset)
+    let dstLam := s.readU64 (dst + ABI.accLamportsOffset)
+    amount ≤ srcLam ∧ dstLam.toNat + amount.toNat < UInt64.size := by
+  unfold Geppetto.AccountView.transferLamports LeanSVM.AccountView.lamports at h
+  dsimp only [bind, SolanaM.bind] at h
+  unfold LeanSVM.rawLoadU64 at h
+  dsimp only at h
+  unfold SolanaM.require at h
+  by_cases hge : s.readU64 (src + ABI.accLamportsOffset) ≥ amount
+  · have hgeT : decide (s.readU64 (src + ABI.accLamportsOffset) ≥ amount) = true := decide_eq_true hge
+    rw [hgeT] at h; simp [SolanaM.pure] at h
+    cases hadd : checkedAdd64 (s.readU64 (dst + ABI.accLamportsOffset)) amount s with
+    | err _ _ => rw [hadd] at h; cases h
+    | ok newDst sadd =>
+      rw [hadd] at h
+      have hspec := (LeanSVM.Verify.checkedAdd64_ok_iff _ _ newDst s sadd).mp hadd
+      exact ⟨hge, hspec.1⟩
+  · have hgeF : decide (s.readU64 (src + ABI.accLamportsOffset) ≥ amount) = false :=
+      decide_eq_false hge
+    rw [hgeF] at h; simp [SolanaM.fail] at h
+
+theorem close_requires_writable_and_no_overflow (target recipient : LeanSVM.AccountView)
+    (s s' : SvmState)
+    (h : Geppetto.AccountView.close target recipient s = .ok () s') :
+    s.readU8 (target + ABI.accIsWritableOffset) ≠ 0 ∧
+    s.readU8 (recipient + ABI.accIsWritableOffset) ≠ 0 ∧
+    (s.readU64 (recipient + ABI.accLamportsOffset)).toNat +
+      (s.readU64 (target + ABI.accLamportsOffset)).toNat < UInt64.size := by
+  unfold Geppetto.AccountView.close at h
+  dsimp only [bind, SolanaM.bind] at h
+  cases hw1 : Geppetto.AccountView.requireWritable target Geppetto.ProgramError.invalidAccountData s with
+  | err _ _ => rw [hw1] at h; cases h
+  | ok _ sw1 =>
+    rw [hw1] at h; dsimp only at h
+    rcases (requireWritable_ok_iff target _ s sw1).mp hw1 with ⟨hsw1, hWt⟩
+    rw [hsw1] at h
+    cases hw2 : Geppetto.AccountView.requireWritable recipient Geppetto.ProgramError.invalidAccountData s with
+    | err _ _ => rw [hw2] at h; cases h
+    | ok _ sw2 =>
+      rw [hw2] at h; dsimp only at h
+      rcases (requireWritable_ok_iff recipient _ s sw2).mp hw2 with ⟨hsw2, hWr⟩
+      rw [hsw2] at h
+      unfold LeanSVM.AccountView.lamports LeanSVM.rawLoadU64 at h
+      dsimp only at h
+      cases hadd : checkedAdd64 (s.readU64 (recipient + ABI.accLamportsOffset))
+          (s.readU64 (target + ABI.accLamportsOffset)) s with
+      | err _ _ => rw [hadd] at h; cases h
+      | ok newRec sadd =>
+        have hspec := (LeanSVM.Verify.checkedAdd64_ok_iff _ _ newRec s sadd).mp hadd
+        exact ⟨hWt, hWr, hspec.1⟩
+
 end Geppetto.Verify
