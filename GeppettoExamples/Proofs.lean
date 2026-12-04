@@ -105,48 +105,16 @@ theorem escrow_refund_requires_maker_signer (input progId : Ptr) (s s' : SvmStat
       readPubkey s1 (escrow + ABI.accOwnerOffset) = readPubkey s1 progId ∧
       s1.readU64 (escrow + ABI.accDataLenOffset) = GeppettoExamples.Escrow.ESCROW_SIZE := by
   unfold GeppettoExamples.Escrow.handleRefund at h
-  dsimp only [bind, SolanaM.bind] at h
   cases hp : Input.parseStrict6 input Geppetto.ProgramError.invalidAccountData s with
-  | err _ _ => rw [hp] at h; cases h
+  | err _ _ =>
+    change SolanaM.bind (Input.parseStrict6 input Geppetto.ProgramError.invalidAccountData) _ s = _ at h
+    unfold SolanaM.bind at h; rw [hp] at h; cases h
   | ok res s1 =>
     rcases res with ⟨maker, escrow, mintA, vault, makerAtaA, tokProg, ix, pId⟩
-    rw [hp] at h; dsimp only at h
-    cases hs : Geppetto.AccountView.requireSigner maker
-        Geppetto.ProgramError.missingRequiredSignature s1 with
-    | err _ _ => rw [hs] at h; cases h
-    | ok _ s2 =>
-      rw [hs] at h; dsimp only at h
-      rcases (Geppetto.Verify.requireSigner_ok_iff _ _ s1 s2).mp hs with ⟨hs2, hSig⟩
-      rw [hs2] at h
-      cases hw1 : Geppetto.AccountView.requireWritable maker
-          Geppetto.ProgramError.invalidAccountData s1 with
-      | err _ _ => rw [hw1] at h; cases h
-      | ok _ s3 =>
-        rw [hw1] at h; dsimp only at h
-        rcases (Geppetto.Verify.requireWritable_ok_iff _ _ s1 s3).mp hw1 with ⟨hs3, hWrtMaker⟩
-        rw [hs3] at h
-        cases hw2 : Geppetto.AccountView.requireWritable escrow
-            Geppetto.ProgramError.invalidAccountData s1 with
-        | err _ _ => rw [hw2] at h; cases h
-        | ok _ s4 =>
-          rw [hw2] at h; dsimp only at h
-          rcases (Geppetto.Verify.requireWritable_ok_iff _ _ s1 s4).mp hw2 with ⟨hs4, _⟩
-          rw [hs4] at h
-          cases ho : Geppetto.AccountView.requireOwner escrow progId
-              Geppetto.ProgramError.illegalOwner s1 with
-          | err _ _ => rw [ho] at h; cases h
-          | ok _ s5 =>
-            rw [ho] at h; dsimp only at h
-            rcases (Geppetto.Verify.requireOwner_ok_iff _ _ _ s1 s5).mp ho with ⟨hs5, hOwn⟩
-            rw [hs5] at h
-            cases hl : Geppetto.AccountView.requireDataLen escrow GeppettoExamples.Escrow.ESCROW_SIZE
-                Geppetto.ProgramError.accountDataTooSmall s1 with
-            | err _ _ => rw [hl] at h; cases h
-            | ok _ s6 =>
-              rw [hl] at h
-              rcases (Geppetto.Verify.requireDataLen_ok_iff _ _ _ s1 s6).mp hl with ⟨_, hLen⟩
-              exact ⟨maker, escrow, mintA, vault, makerAtaA, tokProg, ix, pId, s1,
-                rfl, hSig, hWrtMaker, hOwn, hLen⟩
+    solana_bind h with hp
+    solana_vc h
+    exact ⟨maker, escrow, mintA, vault, makerAtaA, tokProg, ix, pId, s1,
+      rfl, by assumption, by assumption, by assumption, by assumption⟩
 
 /-! ### 3. AnchorCounter Security Theorem (via auto-generated `UpdateCounter.validate_sound`) -/
 
@@ -249,8 +217,7 @@ theorem escrow_make_requires_nonzero_and_empty (input : Ptr) (payloadPtr payload
   solana_vc h
   have hnz := ‹(decide (receive > 0) && decide (deposit > 0)) = true›
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hnz
-  have he := ‹s1.readU64 (escrow + ABI.accDataLenOffset) = 0 ∧ s1.readU64 (escrow + ABI.accLamportsOffset) = 0›
-  exact ⟨by assumption, he.1, he.2, hnz.1, hnz.2⟩
+  exact ⟨by assumption, by assumption, by assumption, hnz.1, hnz.2⟩
 
 
 /-- Exact post-state transition for `Counter.handleInc`:

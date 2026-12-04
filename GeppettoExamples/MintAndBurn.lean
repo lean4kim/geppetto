@@ -17,14 +17,14 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
     Input.parseStrict4 input ProgramError.invalidAccountData
   let (tag, payloadPtr, payloadLen) ← Geppetto.Entrypoint.splitTag1 ix.ptr ix.len
   let (amount, _) ← Geppetto.Slice.readU64 payloadPtr payloadLen 0
-  Geppetto.Token.checkProgramOr2022 tokProg
-  Geppetto.AccountView.requireWritable acc0
-  Geppetto.AccountView.requireWritable acc1
-  Geppetto.AccountView.requireSigner acc2
+  let tokProgV ← Geppetto.Safe.checkTokenOr2022Prog tokProg
+  let acc0W ← Geppetto.Safe.checkWritable acc0
+  let acc1W ← Geppetto.Safe.checkWritable acc1
+  let acc2S ← Geppetto.Safe.checkSigner acc2
   if tag == 0 then
-    Geppetto.Token.mintTo tokProg acc0 acc1 acc2 amount
+    Geppetto.Token.mintTo tokProgV.raw acc0W.raw acc1W.raw acc2S.raw amount
   else if tag == 1 then
-    Geppetto.Token.burn tokProg acc0 acc1 acc2 amount
+    Geppetto.Safe.tokenBurn tokProgV acc0W acc1W acc2S amount
   else
     Geppetto.fail ProgramError.invalidInstructionData
 

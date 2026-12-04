@@ -28,13 +28,21 @@ open LeanSVM
 open LeanSVM.CPI
 open Geppetto
 
-abbrev ESCROW_SIZE : UInt64 := 113
-abbrev OFF_SEED    : UInt64 := 0
-abbrev OFF_MAKER   : UInt64 := 8
-abbrev OFF_MINT_A  : UInt64 := 40
-abbrev OFF_MINT_B  : UInt64 := 72
-abbrev OFF_RECEIVE : UInt64 := 104
-abbrev OFF_BUMP    : UInt64 := 112
+account_struct EscrowState where
+  seed    : u64
+  maker   : pubkey
+  mint_a  : pubkey
+  mint_b  : pubkey
+  receive : u64
+  bump    : u8
+
+abbrev ESCROW_SIZE : UInt64 := EscrowState.SIZE
+abbrev OFF_SEED    : UInt64 := EscrowState.off_seed
+abbrev OFF_MAKER   : UInt64 := EscrowState.off_maker
+abbrev OFF_MINT_A  : UInt64 := EscrowState.off_mint_a
+abbrev OFF_MINT_B  : UInt64 := EscrowState.off_mint_b
+abbrev OFF_RECEIVE : UInt64 := EscrowState.off_receive
+abbrev OFF_BUMP    : UInt64 := EscrowState.off_bump
 
 abbrev IX_MAKE   : UInt8 := 0
 abbrev IX_TAKE   : UInt8 := 1
@@ -92,14 +100,12 @@ abbrev IX_REFUND : UInt8 := 2
     SolanaM Unit := do
   let (maker, escrow, mintA, mintB, makerAtaA, vault, sysProg, tokProg, _ix, _) ←
     Input.parseStrict8 input ProgramError.invalidAccountData
-  Geppetto.AccountView.requireSigner maker
-  Geppetto.AccountView.requireWritable maker
-  Geppetto.AccountView.requireWritable escrow
-  Geppetto.AccountView.requireEmpty escrow
-  Geppetto.AccountView.requireWritable makerAtaA
-  Geppetto.AccountView.requireWritable vault
-  Geppetto.System.checkProgram sysProg
-  Geppetto.Token.checkProgramOr2022 tokProg
+  let makerM     ← Geppetto.Safe.checkMutSigner maker
+  let escrowE    ← Geppetto.Safe.checkEmpty escrow
+  let makerAtaAW ← Geppetto.Safe.checkWritable makerAtaA
+  let vaultW     ← Geppetto.Safe.checkWritable vault
+  let sysProgV   ← Geppetto.Safe.checkSystemProg sysProg
+  let tokProgV   ← Geppetto.Safe.checkTokenOr2022Prog tokProg
   Geppetto.AccountView.requireMinDataLen mintA Geppetto.Token.MINT_LEN
   Geppetto.AccountView.requireMinDataLen mintB Geppetto.Token.MINT_LEN
   let (seed, off1) ← Geppetto.Slice.readU64 payloadPtr payloadLen 0
@@ -107,20 +113,20 @@ abbrev IX_REFUND : UInt8 := 2
   let (deposit, off3) ← Geppetto.Slice.readU64 payloadPtr payloadLen off2
   let (bump, _) ← Geppetto.Slice.readU8 payloadPtr payloadLen off3
   Geppetto.require (receive > 0 && deposit > 0) ProgramError.invalidInstructionData
-  verifyEscrowPda (LeanSVM.AccountView.keyPtr escrow) (LeanSVM.AccountView.keyPtr maker) progId seed bump
+  verifyEscrowPda (LeanSVM.AccountView.keyPtr escrowE.raw) (LeanSVM.AccountView.keyPtr makerM.raw) progId seed bump
   let sbuf ← stackAlloc 104
-  let signersArr ← writeEscrowSigner sbuf (LeanSVM.AccountView.keyPtr maker) seed bump
-  Geppetto.System.createPdaAccount sysProg maker escrow progId ESCROW_SIZE signersArr 1
+  let signersArr ← writeEscrowSigner sbuf (LeanSVM.AccountView.keyPtr makerM.raw) seed bump
+  Geppetto.System.createPdaAccount sysProgV.raw makerM.raw escrowE.raw progId ESCROW_SIZE signersArr 1
   -- Write Escrow state
-  LeanSVM.AccountView.writeDataU64 escrow OFF_SEED seed
-  pubkeyCopy (LeanSVM.AccountView.dataPtr escrow + OFF_MAKER) (LeanSVM.AccountView.keyPtr maker)
-  pubkeyCopy (LeanSVM.AccountView.dataPtr escrow + OFF_MINT_A) (LeanSVM.AccountView.keyPtr mintA)
-  pubkeyCopy (LeanSVM.AccountView.dataPtr escrow + OFF_MINT_B) (LeanSVM.AccountView.keyPtr mintB)
-  LeanSVM.AccountView.writeDataU64 escrow OFF_RECEIVE receive
-  LeanSVM.AccountView.writeDataU8 escrow OFF_BUMP bump
+  LeanSVM.AccountView.writeDataU64 escrowE.raw OFF_SEED seed
+  pubkeyCopy (LeanSVM.AccountView.dataPtr escrowE.raw + OFF_MAKER) (LeanSVM.AccountView.keyPtr makerM.raw)
+  pubkeyCopy (LeanSVM.AccountView.dataPtr escrowE.raw + OFF_MINT_A) (LeanSVM.AccountView.keyPtr mintA)
+  pubkeyCopy (LeanSVM.AccountView.dataPtr escrowE.raw + OFF_MINT_B) (LeanSVM.AccountView.keyPtr mintB)
+  LeanSVM.AccountView.writeDataU64 escrowE.raw OFF_RECEIVE receive
+  LeanSVM.AccountView.writeDataU8 escrowE.raw OFF_BUMP bump
   -- Transfer `deposit` of mintA from makerAtaA -> vault
   let decA ← Geppetto.Token.mintDecimals mintA
-  Geppetto.Token.transferChecked tokProg makerAtaA mintA vault maker deposit decA
+  Geppetto.Safe.tokenTransferChecked tokProgV makerAtaAW mintA vaultW makerM.asSigner deposit decA
 
 @[noinline] def handleTake (input : Ptr) (progId : Ptr) : SolanaM Unit := do
   -- Accounts: [taker(0), maker(1), escrow(2), mintA(3), mintB(4), vault(5), takerAtaA(6), takerAtaB(7), makerAtaB(8), tokProg(9)]
@@ -146,73 +152,70 @@ abbrev IX_REFUND : UInt8 := 2
   Geppetto.AccountView.requireNonDup takerAtaB
   Geppetto.AccountView.requireNonDup makerAtaB
   Geppetto.AccountView.requireNonDup tokProg
-  Geppetto.AccountView.requireSigner taker
-  Geppetto.AccountView.requireWritable maker
-  Geppetto.AccountView.requireWritable escrow
-  Geppetto.AccountView.requireOwner escrow progId
-  Geppetto.AccountView.requireDataLen escrow ESCROW_SIZE
-  Geppetto.AccountView.requireWritable vault
-  Geppetto.AccountView.requireWritable takerAtaA
-  Geppetto.AccountView.requireWritable takerAtaB
-  Geppetto.AccountView.requireWritable makerAtaB
-  Geppetto.Token.checkProgramOr2022 tokProg
+  let takerS     ← Geppetto.Safe.checkSigner taker
+  let makerW     ← Geppetto.Safe.checkWritable maker
+  let escrowW    ← Geppetto.Safe.checkWritable escrow
+  let escrowV    ← Geppetto.Safe.checkOwned escrow progId ESCROW_SIZE
+  let vaultW     ← Geppetto.Safe.checkWritable vault
+  let takerAtaAW ← Geppetto.Safe.checkWritable takerAtaA
+  let takerAtaBW ← Geppetto.Safe.checkWritable takerAtaB
+  let makerAtaBW ← Geppetto.Safe.checkWritable makerAtaB
+  let tokProgV   ← Geppetto.Safe.checkTokenOr2022Prog tokProg
   Geppetto.AccountView.requireMinDataLen mintA Geppetto.Token.MINT_LEN
   Geppetto.AccountView.requireMinDataLen mintB Geppetto.Token.MINT_LEN
-  Geppetto.AccountView.requireMinDataLen vault Geppetto.Token.TOKEN_ACCOUNT_LEN
+  Geppetto.AccountView.requireMinDataLen vaultW.raw Geppetto.Token.TOKEN_ACCOUNT_LEN
   -- Validate escrow fields match accounts
-  let makerOk ← pubkeyEq (LeanSVM.AccountView.dataPtr escrow + OFF_MAKER) (LeanSVM.AccountView.keyPtr maker)
+  let makerOk ← pubkeyEq (LeanSVM.AccountView.dataPtr escrowV.raw + OFF_MAKER) (LeanSVM.AccountView.keyPtr makerW.raw)
   Geppetto.require makerOk ProgramError.invalidAccountData
-  let mintAOk ← pubkeyEq (LeanSVM.AccountView.dataPtr escrow + OFF_MINT_A) (LeanSVM.AccountView.keyPtr mintA)
+  let mintAOk ← pubkeyEq (LeanSVM.AccountView.dataPtr escrowV.raw + OFF_MINT_A) (LeanSVM.AccountView.keyPtr mintA)
   Geppetto.require mintAOk ProgramError.invalidAccountData
-  let mintBOk ← pubkeyEq (LeanSVM.AccountView.dataPtr escrow + OFF_MINT_B) (LeanSVM.AccountView.keyPtr mintB)
+  let mintBOk ← pubkeyEq (LeanSVM.AccountView.dataPtr escrowV.raw + OFF_MINT_B) (LeanSVM.AccountView.keyPtr mintB)
   Geppetto.require mintBOk ProgramError.invalidAccountData
-  let seed ← LeanSVM.AccountView.readDataU64 escrow OFF_SEED
-  let receive ← LeanSVM.AccountView.readDataU64 escrow OFF_RECEIVE
-  let bump ← LeanSVM.AccountView.readDataU8 escrow OFF_BUMP
-  verifyEscrowPda (LeanSVM.AccountView.keyPtr escrow) (LeanSVM.AccountView.keyPtr maker) progId seed bump
+  let seed ← LeanSVM.AccountView.readDataU64 escrowV.raw OFF_SEED
+  let receive ← LeanSVM.AccountView.readDataU64 escrowV.raw OFF_RECEIVE
+  let bump ← LeanSVM.AccountView.readDataU8 escrowV.raw OFF_BUMP
+  verifyEscrowPda (LeanSVM.AccountView.keyPtr escrowV.raw) (LeanSVM.AccountView.keyPtr makerW.raw) progId seed bump
   -- 1. Taker sends `receive` of mintB to makerAtaB
   let decB ← Geppetto.Token.mintDecimals mintB
-  Geppetto.Token.transferChecked tokProg takerAtaB mintB makerAtaB taker receive decB
+  Geppetto.Safe.tokenTransferChecked tokProgV takerAtaBW mintB makerAtaBW takerS receive decB
   -- 2. Escrow PDA sends full vault balance of mintA to takerAtaA
-  let vaultAmt ← Geppetto.Token.accountAmount vault
+  let vaultAmt ← Geppetto.Token.accountAmount vaultW.raw
   let decA ← Geppetto.Token.mintDecimals mintA
   let sbuf ← stackAlloc 104
-  let signersArr ← writeEscrowSigner sbuf (LeanSVM.AccountView.keyPtr maker) seed bump
-  Geppetto.Token.transferCheckedSigned tokProg vault mintA takerAtaA escrow vaultAmt decA signersArr 1
+  let signersArr ← writeEscrowSigner sbuf (LeanSVM.AccountView.keyPtr makerW.raw) seed bump
+  Geppetto.Safe.tokenTransferCheckedSigned tokProgV vaultW mintA takerAtaAW escrowV vaultAmt decA signersArr 1
   -- 3. Close vault token account -> maker
-  Geppetto.Token.closeAccountExec tokProg vault maker escrow signersArr 1
+  Geppetto.Safe.tokenCloseAccount tokProgV vaultW makerW escrowV.raw signersArr 1
   -- 4. Close escrow PDA -> maker
-  Geppetto.AccountView.close escrow maker
+  Geppetto.AccountView.close escrowW.raw makerW.raw
 
 @[noinline] def handleRefund (input : Ptr) (progId : Ptr) : SolanaM Unit := do
   -- Accounts: [maker(0), escrow(1), mintA(2), vault(3), makerAtaA(4), tokProg(5)]
   let (maker, escrow, mintA, vault, makerAtaA, tokProg, _ix, _) ←
     Input.parseStrict6 input ProgramError.invalidAccountData
-  Geppetto.AccountView.requireSigner maker
-  Geppetto.AccountView.requireWritable maker
-  Geppetto.AccountView.requireWritable escrow
-  Geppetto.AccountView.requireOwner escrow progId
-  Geppetto.AccountView.requireDataLen escrow ESCROW_SIZE
-  Geppetto.AccountView.requireWritable vault
-  Geppetto.AccountView.requireWritable makerAtaA
-  Geppetto.Token.checkProgramOr2022 tokProg
+  let makerM     ← Geppetto.Safe.checkMutSigner maker
+  let escrowW    ← Geppetto.Safe.checkWritable escrow
+  let escrowV    ← Geppetto.Safe.checkOwned escrow progId ESCROW_SIZE
+  let vaultW     ← Geppetto.Safe.checkWritable vault
+  let makerAtaAW ← Geppetto.Safe.checkWritable makerAtaA
+  let tokProgV   ← Geppetto.Safe.checkTokenOr2022Prog tokProg
   Geppetto.AccountView.requireMinDataLen mintA Geppetto.Token.MINT_LEN
-  Geppetto.AccountView.requireMinDataLen vault Geppetto.Token.TOKEN_ACCOUNT_LEN
-  let makerOk ← pubkeyEq (LeanSVM.AccountView.dataPtr escrow + OFF_MAKER) (LeanSVM.AccountView.keyPtr maker)
+  Geppetto.AccountView.requireMinDataLen vaultW.raw Geppetto.Token.TOKEN_ACCOUNT_LEN
+  let makerOk ← pubkeyEq (LeanSVM.AccountView.dataPtr escrowV.raw + OFF_MAKER) (LeanSVM.AccountView.keyPtr makerM.raw)
   Geppetto.require makerOk ProgramError.missingRequiredSignature
-  let mintAOk ← pubkeyEq (LeanSVM.AccountView.dataPtr escrow + OFF_MINT_A) (LeanSVM.AccountView.keyPtr mintA)
+  let mintAOk ← pubkeyEq (LeanSVM.AccountView.dataPtr escrowV.raw + OFF_MINT_A) (LeanSVM.AccountView.keyPtr mintA)
   Geppetto.require mintAOk ProgramError.invalidAccountData
-  let seed ← LeanSVM.AccountView.readDataU64 escrow OFF_SEED
-  let bump ← LeanSVM.AccountView.readDataU8 escrow OFF_BUMP
-  verifyEscrowPda (LeanSVM.AccountView.keyPtr escrow) (LeanSVM.AccountView.keyPtr maker) progId seed bump
-  let vaultAmt ← Geppetto.Token.accountAmount vault
+  let seed ← LeanSVM.AccountView.readDataU64 escrowV.raw OFF_SEED
+  let bump ← LeanSVM.AccountView.readDataU8 escrowV.raw OFF_BUMP
+  verifyEscrowPda (LeanSVM.AccountView.keyPtr escrowV.raw) (LeanSVM.AccountView.keyPtr makerM.raw) progId seed bump
+  let vaultAmt ← Geppetto.Token.accountAmount vaultW.raw
   let decA ← Geppetto.Token.mintDecimals mintA
   let sbuf ← stackAlloc 104
-  let signersArr ← writeEscrowSigner sbuf (LeanSVM.AccountView.keyPtr maker) seed bump
+  let signersArr ← writeEscrowSigner sbuf (LeanSVM.AccountView.keyPtr makerM.raw) seed bump
   if vaultAmt > 0 then
-    Geppetto.Token.transferCheckedSigned tokProg vault mintA makerAtaA escrow vaultAmt decA signersArr 1
-  Geppetto.Token.closeAccountExec tokProg vault maker escrow signersArr 1
-  Geppetto.AccountView.close escrow maker
+    Geppetto.Safe.tokenTransferCheckedSigned tokProgV vaultW mintA makerAtaAW escrowV vaultAmt decA signersArr 1
+  Geppetto.Safe.tokenCloseAccount tokProgV vaultW makerM.asWritable escrowV.raw signersArr 1
+  Geppetto.AccountView.close escrowW.raw makerM.raw
 
 def entrypoint (input : Ptr) : SolanaM Unit := do
   let (_numAccs, _cursor, ixPtr, ixLen, progId) ← Geppetto.Entrypoint.lazyHeader input

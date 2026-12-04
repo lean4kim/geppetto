@@ -325,25 +325,138 @@ theorem safe_checkTokenOr2022Prog_pure (acc : LeanSVM.AccountView) :
   unfold Geppetto.Safe.checkTokenOr2022Prog
   exact PureM.bind (LeanSVM.Verify.PureM.checkTokenOr2022Prog acc) (fun _ => PureM.pure _)
 
+theorem seq_val_ok {α : Type} {m1 : SolanaM α} {m2 : α → SolanaM Unit}
+    {P : SvmState → α → Prop}
+    (hp : PureM m1)
+    (hs : ∀ s s' r, m1 s = .ok r s' → P s r)
+    {s s' : SvmState} (h : (m1 >>= m2) s = .ok () s') :
+    ∃ r, P s r ∧ m2 r s = .ok () s' := by
+  change SolanaM.bind m1 m2 s = .ok () s' at h
+  unfold SolanaM.bind at h
+  cases hm1 : m1 s with
+  | err _ _ => rw [hm1] at h; cases h
+  | ok r s1 =>
+    rw [hm1] at h
+    have hs1 : s1 = s := hp s r s1 hm1
+    rw [hs1] at hm1 h
+    exact ⟨r, hs s s r hm1, h⟩
+
+theorem safe_checkMutSigner_pure (acc : LeanSVM.AccountView) :
+    PureM (Geppetto.Safe.checkMutSigner acc) := by
+  unfold Geppetto.Safe.checkMutSigner
+  exact PureM.bind (requireSigner_pure acc _) (fun _ =>
+    PureM.bind (requireWritable_pure acc _) (fun _ => PureM.pure _))
+
+theorem safe_checkOwned_pure (acc : LeanSVM.AccountView) (progId : Ptr) (space : UInt64) :
+    PureM (Geppetto.Safe.checkOwned acc progId space) := by
+  unfold Geppetto.Safe.checkOwned
+  exact PureM.bind (requireOwner_pure acc progId _) (fun _ =>
+    PureM.bind (requireDataLen_pure acc space _) (fun _ => PureM.pure _))
+
 theorem safe_checkSigner_ok (acc : LeanSVM.AccountView) (err : UInt64)
     (v : Geppetto.Safe.SignerView) (s s' : SvmState)
     (h : Geppetto.Safe.checkSigner acc err s = .ok v s') :
-    s.readU8 (acc + ABI.accIsSignerOffset) ≠ 0 := by
+    s.readU8 (acc + ABI.accIsSignerOffset) ≠ 0 ∧ v.raw = acc := by
   unfold Geppetto.Safe.checkSigner at h
   dsimp only [Bind.bind, SolanaM.bind] at h
   cases hr : Geppetto.AccountView.requireSigner acc err s with
   | err _ _ => rw [hr] at h; cases h
-  | ok _ sr => exact (requireSigner_ok_iff acc err s sr).mp hr |>.2
+  | ok _ sr =>
+    rw [hr] at h
+    simp only [Pure.pure, SolanaM.pure] at h
+    cases h
+    exact ⟨(requireSigner_ok_iff acc err s s').mp hr |>.2, rfl⟩
 
 theorem safe_checkWritable_ok (acc : LeanSVM.AccountView) (err : UInt64)
     (v : Geppetto.Safe.WritableView) (s s' : SvmState)
     (h : Geppetto.Safe.checkWritable acc err s = .ok v s') :
-    s.readU8 (acc + ABI.accIsWritableOffset) ≠ 0 := by
+    s.readU8 (acc + ABI.accIsWritableOffset) ≠ 0 ∧ v.raw = acc := by
   unfold Geppetto.Safe.checkWritable at h
   dsimp only [Bind.bind, SolanaM.bind] at h
   cases hr : Geppetto.AccountView.requireWritable acc err s with
   | err _ _ => rw [hr] at h; cases h
-  | ok _ sr => exact (requireWritable_ok_iff acc err s sr).mp hr |>.2
+  | ok _ sr =>
+    rw [hr] at h
+    simp only [Pure.pure, SolanaM.pure] at h
+    cases h
+    exact ⟨(requireWritable_ok_iff acc err s s').mp hr |>.2, rfl⟩
+
+theorem safe_checkMutSigner_ok (acc : LeanSVM.AccountView)
+    (v : Geppetto.Safe.MutSignerView) (s s' : SvmState)
+    (h : Geppetto.Safe.checkMutSigner acc s = .ok v s') :
+    s.readU8 (acc + ABI.accIsSignerOffset) ≠ 0 ∧
+    s.readU8 (acc + ABI.accIsWritableOffset) ≠ 0 ∧ v.raw = acc := by
+  unfold Geppetto.Safe.checkMutSigner at h
+  dsimp only [Bind.bind, SolanaM.bind] at h
+  cases hs : Geppetto.AccountView.requireSigner acc ProgramError.missingRequiredSignature s with
+  | err _ _ => rw [hs] at h; cases h
+  | ok _ s1 =>
+    rw [hs] at h; dsimp only at h
+    rcases (requireSigner_ok_iff acc _ s s1).mp hs with ⟨rfl, hSig⟩
+    cases hw : Geppetto.AccountView.requireWritable acc ProgramError.invalidAccountData s1 with
+    | err _ _ => rw [hw] at h; cases h
+    | ok _ s2 =>
+      rw [hw] at h; simp only [Pure.pure, SolanaM.pure] at h
+      cases h
+      exact ⟨hSig, (requireWritable_ok_iff acc _ s1 s').mp hw |>.2, rfl⟩
+
+theorem safe_checkEmpty_ok (acc : LeanSVM.AccountView)
+    (v : Geppetto.Safe.EmptyView) (s s' : SvmState)
+    (h : Geppetto.Safe.checkEmpty acc s = .ok v s') :
+    s.readU8 (acc + ABI.accIsWritableOffset) ≠ 0 ∧
+    s.readU64 (acc + ABI.accDataLenOffset) = 0 ∧
+    s.readU64 (acc + ABI.accLamportsOffset) = 0 ∧ v.raw = acc := by
+  unfold Geppetto.Safe.checkEmpty at h
+  dsimp only [Bind.bind, SolanaM.bind] at h
+  cases hw : Geppetto.AccountView.requireWritable acc ProgramError.invalidAccountData s with
+  | err _ _ => rw [hw] at h; cases h
+  | ok _ s1 =>
+    rw [hw] at h; dsimp only at h
+    rcases (requireWritable_ok_iff acc _ s s1).mp hw with ⟨rfl, hWrt⟩
+    cases he : Geppetto.AccountView.requireEmpty acc ProgramError.accountAlreadyInitialized s1 with
+    | err _ _ => rw [he] at h; cases h
+    | ok _ s2 =>
+      rw [he] at h; simp only [Pure.pure, SolanaM.pure] at h
+      cases h
+      rcases requireEmpty_ok acc _ s1 s' he with ⟨hLen, hLamp⟩
+      exact ⟨hWrt, hLen, hLamp, rfl⟩
+
+theorem safe_checkOwned_ok (acc : LeanSVM.AccountView) (progId : Ptr) (space : UInt64)
+    (v : Geppetto.Safe.OwnedView) (s s' : SvmState)
+    (h : Geppetto.Safe.checkOwned acc progId space s = .ok v s') :
+    readPubkey s (acc + ABI.accOwnerOffset) = readPubkey s progId ∧
+    s.readU64 (acc + ABI.accDataLenOffset) = space ∧ v.raw = acc := by
+  unfold Geppetto.Safe.checkOwned at h
+  dsimp only [Bind.bind, SolanaM.bind] at h
+  cases ho : Geppetto.AccountView.requireOwner acc progId ProgramError.illegalOwner s with
+  | err _ _ => rw [ho] at h; cases h
+  | ok _ s1 =>
+    rw [ho] at h; dsimp only at h
+    rcases (requireOwner_ok_iff acc progId _ s s1).mp ho with ⟨rfl, hOwn⟩
+    cases hl : Geppetto.AccountView.requireDataLen acc space ProgramError.accountDataTooSmall s1 with
+    | err _ _ => rw [hl] at h; cases h
+    | ok _ s2 =>
+      rw [hl] at h; simp only [Pure.pure, SolanaM.pure] at h
+      cases h
+      exact ⟨hOwn, (requireDataLen_ok_iff acc space _ s1 s').mp hl |>.2, rfl⟩
+
+theorem safe_checkSystemProg_raw (acc : LeanSVM.AccountView)
+    (v : Geppetto.Safe.SystemProgView) (s s' : SvmState)
+    (h : Geppetto.Safe.checkSystemProg acc s = .ok v s') : v.raw = acc := by
+  unfold Geppetto.Safe.checkSystemProg at h
+  dsimp only [Bind.bind, SolanaM.bind] at h
+  cases hc : Geppetto.System.checkProgram acc s with
+  | err _ _ => rw [hc] at h; cases h
+  | ok _ s1 => rw [hc] at h; simp only [Pure.pure, SolanaM.pure] at h; cases h; rfl
+
+theorem safe_checkTokenOr2022Prog_raw (acc : LeanSVM.AccountView)
+    (v : Geppetto.Safe.TokenProgView) (s s' : SvmState)
+    (h : Geppetto.Safe.checkTokenOr2022Prog acc s = .ok v s') : v.raw = acc := by
+  unfold Geppetto.Safe.checkTokenOr2022Prog at h
+  dsimp only [Bind.bind, SolanaM.bind] at h
+  cases hc : Geppetto.Token.checkProgramOr2022 acc s with
+  | err _ _ => rw [hc] at h; cases h
+  | ok _ s1 => rw [hc] at h; simp only [Pure.pure, SolanaM.pure] at h; cases h; rfl
 
 /-- Step past a single `SolanaM.bind` in O(1) without unfolding or traversing the continuation `f`. -/
 theorem bind_eq_ok {α β : Type} {m : SolanaM α} {f : α → SolanaM β}
@@ -429,24 +542,39 @@ elab "solana_vc_step " h:ident : tactic => Lean.Elab.Tactic.withMainContext do
         (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
   | some ``Geppetto.Safe.checkSigner =>
     Lean.Elab.Tactic.evalTactic (← `(tactic|
-      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.safe_checkSigner_pure _ _)
-        (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
+      (rcases Geppetto.Verify.seq_val_ok (Geppetto.Verify.safe_checkSigner_pure _ _)
+        (fun s _ v hs => Geppetto.Verify.safe_checkSigner_ok _ _ v s _ hs) $h with ⟨_v, ⟨_, _hraw⟩, $h⟩
+       try simp only [_hraw] at $h:ident)))
   | some ``Geppetto.Safe.checkWritable =>
     Lean.Elab.Tactic.evalTactic (← `(tactic|
-      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.safe_checkWritable_pure _ _)
-        (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
+      (rcases Geppetto.Verify.seq_val_ok (Geppetto.Verify.safe_checkWritable_pure _ _)
+        (fun s _ v hw => Geppetto.Verify.safe_checkWritable_ok _ _ v s _ hw) $h with ⟨_v, ⟨_, _hraw⟩, $h⟩
+       try simp only [_hraw] at $h:ident)))
+  | some ``Geppetto.Safe.checkMutSigner =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      (rcases Geppetto.Verify.seq_val_ok (Geppetto.Verify.safe_checkMutSigner_pure _)
+        (fun s _ v hm => Geppetto.Verify.safe_checkMutSigner_ok _ v s _ hm) $h with ⟨_v, ⟨_, _, _hraw⟩, $h⟩
+       try simp only [_hraw] at $h:ident)))
   | some ``Geppetto.Safe.checkEmpty =>
     Lean.Elab.Tactic.evalTactic (← `(tactic|
-      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.safe_checkEmpty_pure _)
-        (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
+      (rcases Geppetto.Verify.seq_val_ok (Geppetto.Verify.safe_checkEmpty_pure _)
+        (fun s _ v he => Geppetto.Verify.safe_checkEmpty_ok _ v s _ he) $h with ⟨_v, ⟨_, _, _, _hraw⟩, $h⟩
+       try simp only [_hraw] at $h:ident)))
+  | some ``Geppetto.Safe.checkOwned =>
+    Lean.Elab.Tactic.evalTactic (← `(tactic|
+      (rcases Geppetto.Verify.seq_val_ok (Geppetto.Verify.safe_checkOwned_pure _ _ _)
+        (fun s _ v ho => Geppetto.Verify.safe_checkOwned_ok _ _ _ v s _ ho) $h with ⟨_v, ⟨_, _, _hraw⟩, $h⟩
+       try simp only [_hraw] at $h:ident)))
   | some ``Geppetto.Safe.checkSystemProg =>
     Lean.Elab.Tactic.evalTactic (← `(tactic|
-      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.safe_checkSystemProg_pure _)
-        (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
+      (rcases Geppetto.Verify.seq_val_ok (Geppetto.Verify.safe_checkSystemProg_pure _)
+        (fun _ _ v hs => Geppetto.Verify.safe_checkSystemProg_raw _ v _ _ hs) $h with ⟨_v, _hraw, $h⟩
+       try simp only [_hraw] at $h:ident)))
   | some ``Geppetto.Safe.checkTokenOr2022Prog =>
     Lean.Elab.Tactic.evalTactic (← `(tactic|
-      rcases Geppetto.Verify.seq_unit_ok (Geppetto.Verify.safe_checkTokenOr2022Prog_pure _)
-        (fun _ _ _ => True.intro) $h with ⟨_, $h⟩))
+      (rcases Geppetto.Verify.seq_val_ok (Geppetto.Verify.safe_checkTokenOr2022Prog_pure _)
+        (fun _ _ v ht => Geppetto.Verify.safe_checkTokenOr2022Prog_raw _ v _ _ ht) $h with ⟨_v, _hraw, $h⟩
+       try simp only [_hraw] at $h:ident)))
   | _ => Lean.Meta.throwTacticEx `solana_vc_step (← Lean.Elab.Tactic.getMainGoal) m!"unrecognized step head: {head}"
 
 /-- Repeatedly peel all leading pure guards off `h` in O(1) per step without touching the continuation. -/

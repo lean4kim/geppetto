@@ -17,10 +17,15 @@ namespace GeppettoExamples.TokenVault
 open LeanSVM
 open Geppetto
 
-abbrev VAULT_STATE_SIZE : UInt64 := 41
-abbrev OFF_OWNER     : UInt64 := 0
-abbrev OFF_UNLOCK_TS : UInt64 := 32
-abbrev OFF_BUMP      : UInt64 := 40
+account_struct VaultState where
+  owner     : pubkey
+  unlock_ts : u64
+  bump      : u8
+
+abbrev VAULT_STATE_SIZE : UInt64 := VaultState.SIZE
+abbrev OFF_OWNER        : UInt64 := VaultState.off_owner
+abbrev OFF_UNLOCK_TS    : UInt64 := VaultState.off_unlock_ts
+abbrev OFF_BUMP         : UInt64 := VaultState.off_bump
 
 @[inline] def writeVaultTag (ptr : Ptr) : SolanaM Unit := do
   rawStoreU32 ptr       0x6c756176 -- "vaul"
@@ -38,44 +43,41 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
   if tag == 0 then
     let (owner, vaultState, sysProg, _ix, _) ←
       Input.parseStrict3 input ProgramError.invalidAccountData
-    Geppetto.AccountView.requireSigner owner
-    Geppetto.AccountView.requireWritable owner
-    Geppetto.AccountView.requireWritable vaultState
-    Geppetto.AccountView.requireEmpty vaultState
-    Geppetto.System.checkProgram sysProg
+    let ownerV      ← Geppetto.Safe.checkMutSigner owner
+    let vaultStateE ← Geppetto.Safe.checkEmpty vaultState
+    let sysProgV    ← Geppetto.Safe.checkSystemProg sysProg
     let (unlockTs, off1) ← Geppetto.Slice.readU64 payloadPtr payloadLen 0
     let (bump, _) ← Geppetto.Slice.readU8 payloadPtr payloadLen off1
-    verifyVaultPda (LeanSVM.AccountView.keyPtr vaultState) (LeanSVM.AccountView.keyPtr owner) progId bump
+    verifyVaultPda (LeanSVM.AccountView.keyPtr vaultStateE.raw) (LeanSVM.AccountView.keyPtr ownerV.raw) progId bump
     let sbuf ← stackAlloc 80
     writeVaultTag sbuf
-    let signersArr ← Geppetto.Cpi.writeSignerSeeds3 (sbuf + 8) sbuf 5 (LeanSVM.AccountView.keyPtr owner) 32 bump
-    Geppetto.System.createPdaAccount sysProg owner vaultState progId VAULT_STATE_SIZE signersArr 1
-    pubkeyCopy (LeanSVM.AccountView.dataPtr vaultState + OFF_OWNER) (LeanSVM.AccountView.keyPtr owner)
-    LeanSVM.AccountView.writeDataU64 vaultState OFF_UNLOCK_TS unlockTs
-    LeanSVM.AccountView.writeDataU8 vaultState OFF_BUMP bump
+    let signersArr ← Geppetto.Cpi.writeSignerSeeds3 (sbuf + 8) sbuf 5 (LeanSVM.AccountView.keyPtr ownerV.raw) 32 bump
+    Geppetto.System.createPdaAccount sysProgV.raw ownerV.raw vaultStateE.raw progId VAULT_STATE_SIZE signersArr 1
+    pubkeyCopy (LeanSVM.AccountView.dataPtr vaultStateE.raw + OFF_OWNER) (LeanSVM.AccountView.keyPtr ownerV.raw)
+    LeanSVM.AccountView.writeDataU64 vaultStateE.raw OFF_UNLOCK_TS unlockTs
+    LeanSVM.AccountView.writeDataU8 vaultStateE.raw OFF_BUMP bump
   else if tag == 1 then
     let (owner, vaultState, vaultAta, destAta, mint, tokProg, _ix, _) ←
       Input.parseStrict6 input ProgramError.invalidAccountData
-    Geppetto.AccountView.requireSigner owner
-    Geppetto.AccountView.requireOwner vaultState progId
-    Geppetto.AccountView.requireDataLen vaultState VAULT_STATE_SIZE
-    Geppetto.AccountView.requireWritable vaultAta
-    Geppetto.AccountView.requireWritable destAta
-    Geppetto.Token.checkProgramOr2022 tokProg
+    let ownerS      ← Geppetto.Safe.checkSigner owner
+    let vaultStateV ← Geppetto.Safe.checkOwned vaultState progId VAULT_STATE_SIZE
+    let vaultAtaW   ← Geppetto.Safe.checkWritable vaultAta
+    let destAtaW    ← Geppetto.Safe.checkWritable destAta
+    let tokProgV    ← Geppetto.Safe.checkTokenOr2022Prog tokProg
     Geppetto.AccountView.requireMinDataLen mint Geppetto.Token.MINT_LEN
-    let ownerOk ← pubkeyEq (LeanSVM.AccountView.dataPtr vaultState + OFF_OWNER) (LeanSVM.AccountView.keyPtr owner)
+    let ownerOk ← pubkeyEq (LeanSVM.AccountView.dataPtr vaultStateV.raw + OFF_OWNER) (LeanSVM.AccountView.keyPtr ownerS.raw)
     Geppetto.require ownerOk ProgramError.missingRequiredSignature
-    let unlockTs ← LeanSVM.AccountView.readDataU64 vaultState OFF_UNLOCK_TS
+    let unlockTs ← LeanSVM.AccountView.readDataU64 vaultStateV.raw OFF_UNLOCK_TS
     let nowTs ← Geppetto.Sysvar.Clock.unixTimestamp
     Geppetto.require (nowTs >= unlockTs) (ProgramError.custom 6001)
-    let bump ← LeanSVM.AccountView.readDataU8 vaultState OFF_BUMP
-    verifyVaultPda (LeanSVM.AccountView.keyPtr vaultState) (LeanSVM.AccountView.keyPtr owner) progId bump
+    let bump ← LeanSVM.AccountView.readDataU8 vaultStateV.raw OFF_BUMP
+    verifyVaultPda (LeanSVM.AccountView.keyPtr vaultStateV.raw) (LeanSVM.AccountView.keyPtr ownerS.raw) progId bump
     let (amount, _) ← Geppetto.Slice.readU64 payloadPtr payloadLen 0
     let dec ← Geppetto.Token.mintDecimals mint
     let sbuf ← stackAlloc 80
     writeVaultTag sbuf
-    let signersArr ← Geppetto.Cpi.writeSignerSeeds3 (sbuf + 8) sbuf 5 (LeanSVM.AccountView.keyPtr owner) 32 bump
-    Geppetto.Token.transferCheckedSigned tokProg vaultAta mint destAta vaultState amount dec signersArr 1
+    let signersArr ← Geppetto.Cpi.writeSignerSeeds3 (sbuf + 8) sbuf 5 (LeanSVM.AccountView.keyPtr ownerS.raw) 32 bump
+    Geppetto.Safe.tokenTransferCheckedSigned tokProgV vaultAtaW mint destAtaW vaultStateV amount dec signersArr 1
   else
     Geppetto.fail ProgramError.invalidInstructionData
 

@@ -33,6 +33,9 @@ structure MutSignerView where
   private mk ::
   raw : AccountView
 
+@[inline] def MutSignerView.asSigner (v : MutSignerView) : SignerView := ⟨v.raw⟩
+@[inline] def MutSignerView.asWritable (v : MutSignerView) : WritableView := ⟨v.raw⟩
+
 /-- An `AccountView` verified to be writable and empty (`data_len = 0`, `lamports = 0`). -/
 structure EmptyView where
   private mk ::
