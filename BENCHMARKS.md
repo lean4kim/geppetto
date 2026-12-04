@@ -27,7 +27,17 @@ Measured directly on compiled sBPF v3 `.so` binaries in `LiteSVM` (`0` heap allo
 | `MintAndBurn` | `mint_to` | 3144 | 1323 |
 | `MintAndBurn` | `burn` | 3144 | 1318 |
 
-## 2. Geppetto vs. Published Rust Pinocchio & Native/Anchor Baselines
+## 2. Same-Machine Head-to-Head: Rust Pinocchio vs. Geppetto (Measured in LiteSVM)
+
+| Program | Instruction | Pinocchio `.so` | Geppetto `.so` | Pinocchio CUs | Geppetto CUs |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| `HelloSolana` | `log` | 3176 B | 680 B | 107 | 109 |
+| `Counter` | `initialize` | 4800 B | 2360 B | 90 | 88 |
+| `Counter` | `increment` | 4800 B | 2360 B | 97 | 99 |
+| `Counter` | `decrement` | 4800 B | 2360 B | 95 | 99 |
+| `TransferSol` | `transfer_cpi` | 5864 B | 2424 B | 1388 | 1267 |
+
+## 3. Geppetto vs. Published Rust Pinocchio & Native/Anchor Baselines
 
 > Published baselines are from `anza-xyz/pinocchio` (`solana-cu-bench` / Mollusk) and Solana Accelerate benchmarks.
 

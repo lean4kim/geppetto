@@ -82,6 +82,11 @@ proofs: check
 bench: build
 	cargo run --release --manifest-path tests/Cargo.toml --bin bench
 
+bench-ref:
+	cargo-build-sbf --tools-version v1.52 --manifest-path benches/pinocchio_ref/Cargo.toml --sbf-out-dir benches/ref_so
+	cargo-build-sbf --tools-version v1.52 --manifest-path benches/pinocchio_counter/Cargo.toml --sbf-out-dir benches/ref_so
+	cargo-build-sbf --tools-version v1.52 --manifest-path benches/pinocchio_transfer/Cargo.toml --sbf-out-dir benches/ref_so
+
 idl: check
 	$(LAKE) env lean --run scripts/ExportIdl.lean
 

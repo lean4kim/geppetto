@@ -3,6 +3,8 @@ build/
 target/
 tests/target/
 benches/target/
+benches/*/target/
+benches/ref_so/*-keypair.json
 *.so
 *.o
 .DS_Store

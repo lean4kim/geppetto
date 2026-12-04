@@ -518,26 +518,96 @@ fn main() {
         ));
     }
 
-    // Optional local Rust Pinocchio `.so` measurement if `benches/ref_so/pinocchio_ref.so` exists
-    let ref_so = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    // Optional local Rust Pinocchio `.so` measurements in the same LiteSVM instance
+    let ref_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
-        .join("benches/ref_so/pinocchio_ref.so");
-    if ref_so.exists() {
-        let mut svm = LiteSVM::new();
-        let prog_id = Address::new_unique();
-        let bytes = fs::read(&ref_so).unwrap();
-        let sz = bytes.len();
-        svm.add_program(prog_id, &bytes).unwrap();
-        let payer = new_funded_account(&mut svm, 1_000_000_000);
-        let cu = send_ix(&mut svm, &payer, &[&payer], Instruction::new_with_bytes(prog_id, &[], vec![])).unwrap();
-        md.push_str("\n## 2. Local Rust Pinocchio Reference (Measured in LiteSVM)\n\n");
-        md.push_str("| Program | ELF `.so` Size (bytes) | Compute Units (CUs) |\n");
-        md.push_str("| :--- | ---: | ---: |\n");
-        md.push_str(&format!("| `pinocchio_ref.so` (hello) | {} | {} |\n", sz, cu));
+        .join("benches/ref_so");
+    let ref_hello = ref_dir.join("pinocchio_ref.so");
+    let ref_counter = ref_dir.join("pinocchio_counter.so");
+    let ref_transfer = ref_dir.join("pinocchio_transfer.so");
+
+    if ref_hello.exists() && ref_counter.exists() && ref_transfer.exists() {
+        let mut h2h: Vec<(&str, &str, usize, u64, usize, u64)> = Vec::new();
+
+        // HelloSolana
+        {
+            let mut svm = LiteSVM::new();
+            let pid = Address::new_unique();
+            let b = fs::read(&ref_hello).unwrap();
+            let sz = b.len();
+            svm.add_program(pid, &b).unwrap();
+            let payer = new_funded_account(&mut svm, 1_000_000_000);
+            let cu = send_ix(&mut svm, &payer, &[&payer], Instruction::new_with_bytes(pid, &[], vec![])).unwrap();
+            let g = rows.iter().find(|r| r.example == "HelloSolana").unwrap();
+            h2h.push(("HelloSolana", "log", sz, cu, g.so_bytes, g.cus));
+        }
+
+        // Counter (init, inc, dec)
+        {
+            let mut svm = LiteSVM::new();
+            let pid = Address::new_unique();
+            let b = fs::read(&ref_counter).unwrap();
+            let sz = b.len();
+            svm.add_program(pid, &b).unwrap();
+            let auth = new_funded_account(&mut svm, 1_000_000_000);
+            let counter = Keypair::new();
+            set_program_account(&mut svm, counter.pubkey(), pid, vec![0u8; 40], 1_000_000);
+
+            let mut init_d = vec![0u8];
+            init_d.extend_from_slice(&10u64.to_le_bytes());
+            let cu_init = send_ix(&mut svm, &auth, &[&auth], Instruction::new_with_bytes(
+                pid, &init_d, vec![AccountMeta::new(counter.pubkey(), false), AccountMeta::new_readonly(auth.pubkey(), true)],
+            )).unwrap();
+            let cu_inc = send_ix(&mut svm, &auth, &[&auth], Instruction::new_with_bytes(
+                pid, &[1u8], vec![AccountMeta::new(counter.pubkey(), false), AccountMeta::new_readonly(auth.pubkey(), true)],
+            )).unwrap();
+            let cu_dec = send_ix(&mut svm, &auth, &[&auth], Instruction::new_with_bytes(
+                pid, &[2u8], vec![AccountMeta::new(counter.pubkey(), false), AccountMeta::new_readonly(auth.pubkey(), true)],
+            )).unwrap();
+
+            let gi = rows.iter().find(|r| r.example == "Counter" && r.instruction == "initialize").unwrap();
+            let gn = rows.iter().find(|r| r.example == "Counter" && r.instruction == "increment").unwrap();
+            let gd = rows.iter().find(|r| r.example == "Counter" && r.instruction == "decrement").unwrap();
+            h2h.push(("Counter", "initialize", sz, cu_init, gi.so_bytes, gi.cus));
+            h2h.push(("Counter", "increment", sz, cu_inc, gn.so_bytes, gn.cus));
+            h2h.push(("Counter", "decrement", sz, cu_dec, gd.so_bytes, gd.cus));
+        }
+
+        // TransferSol (System CPI)
+        {
+            let mut svm = LiteSVM::new();
+            let pid = Address::new_unique();
+            let b = fs::read(&ref_transfer).unwrap();
+            let sz = b.len();
+            svm.add_program(pid, &b).unwrap();
+            let payer = new_funded_account(&mut svm, 1_000_000_000);
+            let rec = new_funded_account(&mut svm, 1_000_000);
+            let mut d = vec![0u8];
+            d.extend_from_slice(&1_000_000u64.to_le_bytes());
+            let cu = send_ix(&mut svm, &payer, &[&payer], Instruction::new_with_bytes(
+                pid, &d, vec![
+                    AccountMeta::new(payer.pubkey(), true),
+                    AccountMeta::new(rec.pubkey(), false),
+                    AccountMeta::new_readonly(system_program_id(), false),
+                ],
+            )).unwrap();
+            let gt = rows.iter().find(|r| r.example == "TransferSol" && r.instruction == "transfer_cpi").unwrap();
+            h2h.push(("TransferSol", "transfer_cpi", sz, cu, gt.so_bytes, gt.cus));
+        }
+
+        md.push_str("\n## 2. Same-Machine Head-to-Head: Rust Pinocchio vs. Geppetto (Measured in LiteSVM)\n\n");
+        md.push_str("| Program | Instruction | Pinocchio `.so` | Geppetto `.so` | Pinocchio CUs | Geppetto CUs |\n");
+        md.push_str("| :--- | :--- | ---: | ---: | ---: | ---: |\n");
+        for (prog, ix, psz, pcu, gsz, gcu) in &h2h {
+            md.push_str(&format!(
+                "| `{}` | `{}` | {} B | {} B | {} | {} |\n",
+                prog, ix, psz, gsz, pcu, gcu
+            ));
+        }
     }
 
-    md.push_str("\n## 2. Geppetto vs. Published Rust Pinocchio & Native/Anchor Baselines\n\n");
+    md.push_str("\n## 3. Geppetto vs. Published Rust Pinocchio & Native/Anchor Baselines\n\n");
     md.push_str("> Published baselines are from `anza-xyz/pinocchio` (`solana-cu-bench` / Mollusk) and Solana Accelerate benchmarks.\n\n");
     md.push_str("| Benchmark | Native (`solana-program`) | Anchor (Rust) | Pinocchio (Rust) | **Geppetto (Lean 4, Measured)** |\n");
     md.push_str("| :--- | :---: | :---: | :---: | :---: |\n");
