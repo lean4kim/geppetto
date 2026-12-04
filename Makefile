@@ -10,7 +10,7 @@ build:
 	@echo "Example .so build targets will be wired in Phase 1"
 
 test:
-	@echo "LiteSVM test suite will be wired in Phase 1"
+	cargo run --release --manifest-path tests/Cargo.toml --bin geppetto-tests
 
 bench:
 	@echo "LiteSVM CU & binary size benchmarks will be wired in Phase 4"
