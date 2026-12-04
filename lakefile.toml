@@ -11,4 +11,4 @@ rev = "02e09746138ef5d6840ce387085aa7ad2eb96b80"
 name = "Geppetto"
 
 [[lean_lib]]
-name = "Examples"
+name = "GeppettoExamples"
