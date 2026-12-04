@@ -41,7 +41,7 @@ abbrev IX_DEC  : UInt8 := 2
   pubkeyCopy (LeanSVM.AccountView.dataPtr counter + OFF_AUTHORITY)
     (LeanSVM.AccountView.keyPtr authority)
 
-@[noinline] def handleInc (counter authority : LeanSVM.AccountView) (progId : Ptr) :
+@[inline] def handleInc (counter authority : LeanSVM.AccountView) (progId : Ptr) :
     SolanaM Unit := do
   Geppetto.AccountView.requireWritable counter
   Geppetto.AccountView.requireOwner counter progId
@@ -54,7 +54,7 @@ abbrev IX_DEC  : UInt8 := 2
   let next ← checkedAdd64 cur 1
   writeCount counter next
 
-@[noinline] def handleDec (counter authority : LeanSVM.AccountView) (progId : Ptr) :
+@[inline] def handleDec (counter authority : LeanSVM.AccountView) (progId : Ptr) :
     SolanaM Unit := do
   Geppetto.AccountView.requireWritable counter
   Geppetto.AccountView.requireOwner counter progId

@@ -62,21 +62,33 @@ decreasing_by
     rw [UInt64.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
   omega
 
-/-- Zero `n` bytes starting at `dst` from index `i`. -/
+/-- Zero `n` bytes starting at `dst` from index `i` using 8-byte `u64` stores + byte tail. -/
 @[noinline] def zeroBytes (dst n i : UInt64) : SolanaM Unit := do
-  if h : i < n then
+  if h8 : i + 8 <= n && i < i + 8 then
+    rawStoreU64 (dst + i) 0
+    zeroBytes dst n (i + 8)
+  else if h1 : i < n then
     rawStoreU8 (dst + i) 0
     zeroBytes dst n (i + 1)
   else
     return ()
 termination_by n.toNat - i.toNat
 decreasing_by
-  have hlt : i.toNat < n.toNat := UInt64.lt_iff_toNat_lt.mp h
-  have h1 : (1 : UInt64).toNat = 1 := rfl
-  have hsz : n.toNat < UInt64.size := n.toBitVec.isLt
-  have hszVal : UInt64.size = 18446744073709551616 := rfl
-  have hadd : (i + 1).toNat = i.toNat + 1 := by
-    rw [UInt64.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
-  omega
+  · have hle : (i + 8).toNat ≤ n.toNat := by
+      have h' : i + 8 ≤ n := by
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h8; exact h8.1
+      exact UInt64.le_iff_toNat_le.mp h'
+    have hlt : i.toNat < (i + 8).toNat := by
+      have h' : i < i + 8 := by
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h8; exact h8.2
+      exact UInt64.lt_iff_toNat_lt.mp h'
+    omega
+  · have hlt : i.toNat < n.toNat := UInt64.lt_iff_toNat_lt.mp h1
+    have h1v : (1 : UInt64).toNat = 1 := rfl
+    have hsz : n.toNat < UInt64.size := n.toBitVec.isLt
+    have hszVal : UInt64.size = 18446744073709551616 := rfl
+    have hadd : (i + 1).toNat = i.toNat + 1 := by
+      rw [UInt64.toNat_add, h1v, Nat.mod_eq_of_lt (by omega)]
+    omega
 
 end Geppetto.Slice

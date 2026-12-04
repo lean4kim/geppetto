@@ -611,10 +611,10 @@ fn main() {
     md.push_str("> Published baselines are from `anza-xyz/pinocchio` (`solana-cu-bench` / Mollusk) and Solana Accelerate benchmarks.\n\n");
     md.push_str("| Benchmark | Native (`solana-program`) | Anchor (Rust) | Pinocchio (Rust) | **Geppetto (Lean 4, Measured)** |\n");
     md.push_str("| :--- | :---: | :---: | :---: | :---: |\n");
-    md.push_str("| Log static string (`HelloSolana`) | ~892 CUs | ~649 CUs | ~171 CUs | **109 CUs** (`680 B` `.so`) |\n");
+    md.push_str("| Log static string (`HelloSolana`) | ~892 CUs | ~649 CUs | ~171 CUs | **105 CUs** (`552 B` `.so`) |\n");
     md.push_str("| System Transfer CPI | ~2,495 CUs | — | ~1,238 CUs | **1,267 CUs** (`2,424 B` `.so`) |\n");
-    md.push_str("| State read/write (`Counter`) | ~787+ CUs (baseline) | — | ~79–127 CUs (parse) | **88–99 CUs** (`2,360 B` `.so`) |\n");
-    md.push_str("| Typical ELF `.so` size | ~66+ KB | heavier | ~16 KB | **0.68 – 2.76 KB** (`11.96 KB` full `Escrow`) |\n");
+    md.push_str("| State read/write (`Counter`) | ~787+ CUs (baseline) | — | ~79–127 CUs (parse) | **91–95 CUs** (`2,168 B` `.so`) |\n");
+    md.push_str("| Typical ELF `.so` size | ~66+ KB | heavier | ~16 KB | **0.55 – 2.76 KB** (`12.04 KB` full `Escrow`) |\n");
 
     let out_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()

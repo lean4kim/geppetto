@@ -9,8 +9,7 @@ namespace GeppettoExamples.HelloSolana
 open LeanSVM
 open Geppetto
 
-def entrypoint (input : Ptr) : SolanaM Unit := do
-  let _ ← Geppetto.Entrypoint.lazyHeader input
+def entrypoint (_input : Ptr) : SolanaM Unit := do
   Geppetto.Log.msg "Hello, Solana from Geppetto!"
 
 end GeppettoExamples.HelloSolana
