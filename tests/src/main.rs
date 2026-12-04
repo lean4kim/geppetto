@@ -921,6 +921,37 @@ fn test_security_regressions() {
         let user_ata_a = create_spl_token_account(&mut svm, &mint_a, &payer.pubkey(), 10_000_000);
         let user_ata_b = create_spl_token_account(&mut svm, &mint_b, &payer.pubkey(), 10_000_000);
         let user_lp_ata = create_spl_token_account(&mut svm, &lp_mint, &payer.pubkey(), 0);
+        // Swap before bootstrap (bootstrapped == 0) must fail with InvalidAccountData
+        let mut pre_swap_d = vec![2u8];
+        pre_swap_d.extend_from_slice(&10_000u64.to_le_bytes());
+        pre_swap_d.extend_from_slice(&1u64.to_le_bytes());
+        pre_swap_d.push(1u8);
+        let pre_swap_err = send_ix(
+            &mut svm,
+            &payer,
+            &[&payer],
+            Instruction::new_with_bytes(
+                prog_id,
+                &pre_swap_d,
+                vec![
+                    AccountMeta::new(payer.pubkey(), true),
+                    AccountMeta::new_readonly(pool, false),
+                    AccountMeta::new_readonly(mint_a, false),
+                    AccountMeta::new_readonly(mint_b, false),
+                    AccountMeta::new(vault_a, false),
+                    AccountMeta::new(vault_b, false),
+                    AccountMeta::new(user_ata_a, false),
+                    AccountMeta::new(user_ata_b, false),
+                    AccountMeta::new_readonly(token_program_id(), false),
+                ],
+            ),
+        )
+        .unwrap_err();
+        assert!(
+            !pre_swap_err.contains("AlreadyProcessed") && pre_swap_err.contains("InvalidAccountData"),
+            "expected InvalidAccountData on pre-bootstrap swap, got: {pre_swap_err}"
+        );
+
         let mut dep_d = vec![1u8];
         dep_d.extend_from_slice(&1_000_000u64.to_le_bytes());
         dep_d.extend_from_slice(&1_000_000u64.to_le_bytes());
@@ -1123,6 +1154,37 @@ fn test_security_regressions() {
         let user_ata_a = create_spl_token_account(&mut svm, &mint_a, &payer.pubkey(), dep_amt);
         let user_ata_b = create_spl_token_account(&mut svm, &mint_b, &payer.pubkey(), dep_amt);
         let user_lp_ata = create_spl_token_account(&mut svm, &lp_mint, &payer.pubkey(), 0);
+        // Swap before bootstrap (bootstrapped == 0) must fail with InvalidAccountData
+        let mut pre_swap_d = vec![2u8];
+        pre_swap_d.extend_from_slice(&10_000u64.to_le_bytes());
+        pre_swap_d.extend_from_slice(&1u64.to_le_bytes());
+        pre_swap_d.push(1u8);
+        let pre_swap_err = send_ix(
+            &mut svm,
+            &payer,
+            &[&payer],
+            Instruction::new_with_bytes(
+                prog_id,
+                &pre_swap_d,
+                vec![
+                    AccountMeta::new(payer.pubkey(), true),
+                    AccountMeta::new_readonly(pool, false),
+                    AccountMeta::new_readonly(mint_a, false),
+                    AccountMeta::new_readonly(mint_b, false),
+                    AccountMeta::new(vault_a, false),
+                    AccountMeta::new(vault_b, false),
+                    AccountMeta::new(user_ata_a, false),
+                    AccountMeta::new(user_ata_b, false),
+                    AccountMeta::new_readonly(token_program_id(), false),
+                ],
+            ),
+        )
+        .unwrap_err();
+        assert!(
+            !pre_swap_err.contains("AlreadyProcessed") && pre_swap_err.contains("InvalidAccountData"),
+            "expected InvalidAccountData on pre-bootstrap swap, got: {pre_swap_err}"
+        );
+
         let mut dep_d = vec![1u8];
         dep_d.extend_from_slice(&dep_amt.to_le_bytes());
         dep_d.extend_from_slice(&dep_amt.to_le_bytes());
@@ -1181,8 +1243,9 @@ fn test_security_regressions() {
         )
         .expect("full withdraw");
 
-        // Re-bootstrap attempt after full burn/withdraw must fail (bootstrapped == 1)
-        assert!(send_ix(
+        // Re-bootstrap attempt after full burn/withdraw must fail on-chain (advance blockhash to avoid AlreadyProcessed)
+        svm.expire_blockhash();
+        let re_err = send_ix(
             &mut svm,
             &payer,
             &[&payer],
@@ -1204,7 +1267,11 @@ fn test_security_regressions() {
                 ],
             ),
         )
-        .is_err());
+        .unwrap_err();
+        assert!(
+            !re_err.contains("AlreadyProcessed") && re_err.contains("InvalidAccountData"),
+            "expected InvalidAccountData on re-bootstrap, got: {re_err}"
+        );
     }
 
     println!("[PASS] security_regressions (H4 re-init, H1 LP mint, C1 fake vault, C2 fake dest, H3 quote, M5 isqrt128)");

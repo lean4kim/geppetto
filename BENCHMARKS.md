@@ -11,25 +11,25 @@ Measured directly on compiled sBPF v3 `.so` binaries in `LiteSVM` (`0` heap allo
 | `Counter` | `initialize` | 2168 | 91 |
 | `Counter` | `increment` | 2168 | 95 |
 | `Counter` | `decrement` | 2168 | 95 |
-| `CloseAccount` | `close` | 1832 | 169 |
-| `CreateAccount` | `create (System CPI)` | 2056 | 1276 |
-| `TransferSol` | `transfer_cpi` | 2424 | 1267 |
-| `TransferSol` | `transfer_direct` | 2424 | 83 |
-| `PdaRentPayer` | `pay_rent (PDA CPI)` | 2760 | 1480 |
-| `TokenTransfer` | `transfer_checked` | 2744 | 1358 |
-| `Escrow` | `make (PDA + Token CPI)` | 12040 | 5432 |
-| `Escrow` | `take (2x Token + 2x Close)` | 12040 | 4553 |
-| `Escrow` | `refund (Token + 2x Close)` | 12040 | 3195 |
-| `AnchorCounter` | `initialize (8B disc)` | 2544 | 91 |
-| `AnchorCounter` | `increment (8B disc)` | 2544 | 104 |
-| `TokenVault` | `init_lock (PDA create)` | 7152 | 3945 |
-| `TokenVault` | `withdraw (Clock + PDA Token)` | 7152 | 1942 |
-| `MintAndBurn` | `mint_to` | 3144 | 1323 |
-| `MintAndBurn` | `burn` | 3144 | 1318 |
-| `Amm` | `initialize` | 16904 | 1878 |
-| `Amm` | `deposit` | 16904 | 4567 |
-| `Amm` | `swap` | 16904 | 3060 |
-| `Amm` | `withdraw` | 16904 | 4341 |
+| `CloseAccount` | `close` | 2048 | 176 |
+| `CreateAccount` | `create (System CPI)` | 2160 | 1299 |
+| `TransferSol` | `transfer_cpi` | 2664 | 1280 |
+| `TransferSol` | `transfer_direct` | 2664 | 90 |
+| `PdaRentPayer` | `pay_rent (PDA CPI)` | 2840 | 1500 |
+| `TokenTransfer` | `transfer_checked` | 2928 | 1403 |
+| `Escrow` | `make (PDA + Token CPI)` | 14648 | 5662 |
+| `Escrow` | `take (2x Token + 2x Close)` | 14648 | 4925 |
+| `Escrow` | `refund (Token + 2x Close)` | 14648 | 3401 |
+| `AnchorCounter` | `initialize (8B disc)` | 2680 | 93 |
+| `AnchorCounter` | `increment (8B disc)` | 2680 | 110 |
+| `TokenVault` | `init_lock (PDA create)` | 8144 | 3987 |
+| `TokenVault` | `withdraw (Clock + PDA Token)` | 8144 | 2005 |
+| `MintAndBurn` | `mint_to` | 3376 | 1371 |
+| `MintAndBurn` | `burn` | 3376 | 1360 |
+| `Amm` | `initialize` | 20496 | 2220 |
+| `Amm` | `deposit` | 20496 | 4782 |
+| `Amm` | `swap` | 20496 | 3169 |
+| `Amm` | `withdraw` | 20496 | 4517 |
 
 ## 2. Same-Machine Head-to-Head: Rust Pinocchio vs. Geppetto (Measured in LiteSVM)
 
@@ -39,11 +39,11 @@ Measured directly on compiled sBPF v3 `.so` binaries in `LiteSVM` (`0` heap allo
 | `Counter` | `initialize` | 4800 B | 2168 B | 90 | 91 |
 | `Counter` | `increment` | 4800 B | 2168 B | 97 | 95 |
 | `Counter` | `decrement` | 4800 B | 2168 B | 95 | 95 |
-| `TransferSol` | `transfer_cpi` | 5864 B | 2424 B | 1388 | 1267 |
-| `Amm` | `initialize` | 33272 B | 16904 B | 3094 | 1878 |
-| `Amm` | `deposit` | 33272 B | 16904 B | 4453 | 4567 |
-| `Amm` | `swap` | 33272 B | 16904 B | 3269 | 3060 |
-| `Amm` | `withdraw` | 33272 B | 16904 B | 4496 | 4341 |
+| `TransferSol` | `transfer_cpi` | 5864 B | 2664 B | 1388 | 1280 |
+| `Amm` | `initialize` | 33272 B | 20496 B | 3094 | 2220 |
+| `Amm` | `deposit` | 33272 B | 20496 B | 4452 | 4782 |
+| `Amm` | `swap` | 33272 B | 20496 B | 3268 | 3169 |
+| `Amm` | `withdraw` | 33272 B | 20496 B | 4494 | 4517 |
 
 ## 3. Geppetto vs. Published Rust Pinocchio & Native/Anchor Baselines
 

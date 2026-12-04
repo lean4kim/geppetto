@@ -272,7 +272,7 @@ theorem amm_handleSwap_security (input : Ptr) (payloadPtr payloadLen : UInt64) (
     (user pool mintA mintB vaultA vaultB userAtaA userAtaB tokProg : Ptr)
     (disc : UInt64) (okA okB okVA okVB : Bool)
     (amountIn off1 minOut off2 off3 : UInt64) (aToB : UInt8)
-    (resA resB : UInt64)
+    (resA resB : UInt64) (bootstrapped : UInt8)
     (hNum : Input.numAccounts input s = .ok numAccs s1)
     (h1 : LeanSVM.AccountView.nextCursor (Input.firstAccount input) s1 = .ok pool s1)
     (h2 : LeanSVM.AccountView.nextCursor pool s1 = .ok mintA s1)
@@ -293,6 +293,7 @@ theorem amm_handleSwap_security (input : Ptr) (payloadPtr payloadLen : UInt64) (
     (hr3 : Geppetto.Slice.readU8 payloadPtr payloadLen off2 Geppetto.ProgramError.invalidInstructionData s1 = .ok (aToB, off3) s1)
     (hResA : Geppetto.Token.accountAmount vaultA s1 = .ok resA s1)
     (hResB : Geppetto.Token.accountAmount vaultB s1 = .ok resB s1)
+    (hBoot : LeanSVM.AccountView.readDataU8 pool GeppettoExamples.Amm.OFF_BOOTSTRAPPED s1 = .ok bootstrapped s1)
     (h : GeppettoExamples.Amm.handleSwap input payloadPtr payloadLen progId s = .ok () s') :
     s1.readU8 (user + ABI.accIsSignerOffset) ≠ 0 ∧
       readPubkey s1 (pool + ABI.accOwnerOffset) = readPubkey s1 progId ∧
@@ -328,14 +329,15 @@ theorem amm_handleSwap_security (input : Ptr) (payloadPtr payloadLen : UInt64) (
   solana_vc h
   solana_bind h with hResA
   solana_bind h with hResB
+  solana_bind h with hBoot
   solana_vc h
   have hdeq : disc = GeppettoExamples.Amm.POOL_DISC := by
     simpa using ‹(disc == GeppettoExamples.Amm.POOL_DISC) = true›
   have hain : amountIn > 0 := by
     simpa using ‹decide (amountIn > 0) = true›
-  have hres := ‹(decide (resA > 0) && decide (resB > 0)) = true›
+  have hres := ‹((bootstrapped != 0 && decide (resA > 0)) && decide (resB > 0)) = true›
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hres
-  exact ⟨by assumption, by assumption, by assumption, hdeq, hain, hres.1, hres.2⟩
+  exact ⟨by assumption, by assumption, by assumption, hdeq, hain, hres.1.2, hres.2⟩
 
 
 /-- End-to-end constant-product invariant for `Amm.handleSwap` (`aToB ≠ 0` path):

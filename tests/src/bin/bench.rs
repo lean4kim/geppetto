@@ -58,7 +58,7 @@ fn bench_amm_program(so_path: &std::path::Path) -> (usize, u64, u64, u64, u64) {
     let cu_dep = send_ix(&mut svm, &payer, &[&payer], Instruction::new_with_bytes(
         prog_id, &dep_d, vec![
             AccountMeta::new(payer.pubkey(), true),
-            AccountMeta::new_readonly(pool, false),
+            AccountMeta::new(pool, false),
             AccountMeta::new_readonly(mint_a, false),
             AccountMeta::new_readonly(mint_b, false),
             AccountMeta::new(lp_mint, false),
@@ -78,7 +78,7 @@ fn bench_amm_program(so_path: &std::path::Path) -> (usize, u64, u64, u64, u64) {
     let cu_swap = send_ix(&mut svm, &payer, &[&payer], Instruction::new_with_bytes(
         prog_id, &swap_d, vec![
             AccountMeta::new(payer.pubkey(), true),
-            AccountMeta::new_readonly(pool, false),
+            AccountMeta::new(pool, false),
             AccountMeta::new_readonly(mint_a, false),
             AccountMeta::new_readonly(mint_b, false),
             AccountMeta::new(vault_a, false),
@@ -96,7 +96,7 @@ fn bench_amm_program(so_path: &std::path::Path) -> (usize, u64, u64, u64, u64) {
     let cu_wd = send_ix(&mut svm, &payer, &[&payer], Instruction::new_with_bytes(
         prog_id, &wd_d, vec![
             AccountMeta::new(payer.pubkey(), true),
-            AccountMeta::new_readonly(pool, false),
+            AccountMeta::new(pool, false),
             AccountMeta::new_readonly(mint_a, false),
             AccountMeta::new_readonly(mint_b, false),
             AccountMeta::new(lp_mint, false),
@@ -390,13 +390,16 @@ fn main() {
         ).unwrap();
         rows.push(BenchRow { example: "Escrow", instruction: "make (PDA + Token CPI)", so_bytes: sz, cus: cu_make });
 
+        let mut take_d = vec![1u8];
+        take_d.extend_from_slice(&500u64.to_le_bytes());
+        take_d.extend_from_slice(&1_000u64.to_le_bytes());
         let cu_take = send_ix(
             &mut svm,
             &taker,
             &[&taker],
             Instruction::new_with_bytes(
                 prog_id,
-                &[1u8],
+                &take_d,
                 vec![
                     AccountMeta::new(taker.pubkey(), true),
                     AccountMeta::new(maker.pubkey(), false),

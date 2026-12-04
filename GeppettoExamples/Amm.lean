@@ -13,7 +13,7 @@ namespace GeppettoExamples.Amm
 open LeanSVM
 open Geppetto
 
-account_struct Pool (@disc 0x4c4f4f504d4d4102) where
+account_struct Pool (@disc 0x4c4f4f504d4d4103) where
   mint_a       : pubkey
   mint_b       : pubkey
   lp_mint      : pubkey
@@ -191,7 +191,8 @@ abbrev OFF_BOOTSTRAPPED : UInt64 := Pool.off_bootstrapped
   Geppetto.require (amountIn > 0) ProgramError.invalidInstructionData
   let resA ← Geppetto.Token.accountAmount vaultA
   let resB ← Geppetto.Token.accountAmount vaultB
-  Geppetto.require (resA > 0 && resB > 0) ProgramError.invalidAccountData
+  let bootstrapped ← LeanSVM.AccountView.readDataU8 pool OFF_BOOTSTRAPPED
+  Geppetto.require (bootstrapped != 0 && resA > 0 && resB > 0) ProgramError.invalidAccountData
   let feeBps ← LeanSVM.AccountView.readDataU64 pool OFF_FEE_BPS
   let amountInNet ← Geppetto.Math.mulDiv64 amountIn (10000 - feeBps) 10000
   let bump ← LeanSVM.AccountView.readDataU8 pool OFF_BUMP
@@ -235,7 +236,8 @@ abbrev OFF_BOOTSTRAPPED : UInt64 := Pool.off_bootstrapped
   let resA ← Geppetto.Token.accountAmount vaultA
   let resB ← Geppetto.Token.accountAmount vaultB
   let lpSupply ← Geppetto.Token.mintSupply lpMint
-  Geppetto.require (lpSupply > 0 && lpAmount <= lpSupply) ProgramError.invalidInstructionData
+  let bootstrapped ← LeanSVM.AccountView.readDataU8 pool OFF_BOOTSTRAPPED
+  Geppetto.require (bootstrapped != 0 && lpSupply > 0 && lpAmount <= lpSupply) ProgramError.invalidInstructionData
   let amountA ← Geppetto.Math.mulDiv64 lpAmount resA lpSupply
   let amountB ← Geppetto.Math.mulDiv64 lpAmount resB lpSupply
   Geppetto.require ((amountA > 0 || amountB > 0) && amountA >= minA && amountB >= minB) (ProgramError.custom 6004)
