@@ -138,6 +138,18 @@ fn test_close_account() {
     data[0..32].copy_from_slice(authority.pubkey().as_ref());
     set_program_account(&mut svm, target.pubkey(), prog_id, data, 5_000_000);
 
+    // Negative test: self-close (target == recipient) must be rejected
+    let self_close_ix = Instruction::new_with_bytes(
+        prog_id,
+        &[],
+        vec![
+            AccountMeta::new(target.pubkey(), false),
+            AccountMeta::new(target.pubkey(), false),
+            AccountMeta::new_readonly(authority.pubkey(), true),
+        ],
+    );
+    assert!(send_ix(&mut svm, &authority, &[&authority], self_close_ix).is_err(), "self-close must fail");
+
     let rec_before = svm.get_account(&recipient.pubkey()).unwrap().lamports;
     let ix = Instruction::new_with_bytes(
         prog_id,
@@ -669,6 +681,32 @@ fn test_amm() {
     assert_eq!(read_token_amount(&svm, &vault_b), 2_000_000);
     let lp_bal = read_token_amount(&svm, &user_lp_ata);
     assert_eq!(lp_bal, 1_414_213);
+
+    // Negative test: duplicate vault accounts (vault_a == vault_a) must be rejected by parse_accounts
+    let mut dup_swap_d = vec![2u8];
+    dup_swap_d.extend_from_slice(&100_000u64.to_le_bytes());
+    dup_swap_d.extend_from_slice(&1u64.to_le_bytes());
+    dup_swap_d.push(1);
+    assert!(send_ix(
+        &mut svm,
+        &payer,
+        &[&payer],
+        Instruction::new_with_bytes(
+            prog_id,
+            &dup_swap_d,
+            vec![
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new_readonly(pool, false),
+                AccountMeta::new_readonly(mint_a, false),
+                AccountMeta::new_readonly(mint_b, false),
+                AccountMeta::new(vault_a, false),
+                AccountMeta::new(vault_a, false),
+                AccountMeta::new(user_ata_a, false),
+                AccountMeta::new(user_ata_b, false),
+                AccountMeta::new_readonly(token_program_id(), false),
+            ],
+        ),
+    ).is_err(), "duplicate vault account must fail");
 
     // 3. Swap A -> B (100_000 A)
     let k_before = (read_token_amount(&svm, &vault_a) as u128) * (read_token_amount(&svm, &vault_b) as u128);

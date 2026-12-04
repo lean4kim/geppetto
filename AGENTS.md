@@ -48,6 +48,7 @@ end GeppettoExamples.MyProgram
 | Run a single LiteSVM test | `make test-one NAME=amm` |
 | Print `.so` size summary | `make size` |
 | Full Lean build + axiom audit (`0 sorryAx`) | `make proofs` |
+| Security gate (`0 sorryAx`, `0 raw CPI`, ELF sanity) | `make audit` |
 | Export Anchor JSON IDL | `make idl` |
 | Run all Rust LiteSVM tests | `make test` |
 | Run TypeScript Anchor IDL test | `make test-ts` |
@@ -70,13 +71,14 @@ end GeppettoExamples.MyProgram
 
 ### Core Modules
 - **`Geppetto.AccountView`**: `requireSigner`, `requireWritable`, `requireOwner`, `requireDataLen`, `requireMinDataLen`, `requireEmpty`, `requireNonDup`, `transferLamports`, `close`.
-- **`Geppetto.Entrypoint`**: `lazyHeader` (returns `numAccs × cursor × ixPtr × ixLen × progId`), `splitTag1`, `splitTag8`.
+- **`Geppetto.Entrypoint`**: `lazyHeader`, `splitTag1`, `splitTag8`, `parse_accounts input => [a0, a1, ...]` (safe-by-default cursor parser enforcing `numAccounts >= N` + `requireNonDup` on every slot).
 - **`Geppetto.Slice`**: `readU8`, `readU16`, `readU32`, `readU64`, `readPubkeyPtr` (all return `val × nextOffset`).
 - **`Geppetto.System`**: `rentExemptMinimum`, `checkProgram`, `transfer`, `transferSigned`, `createAccount`, `createAccountSigned` (1 CPI; require `requireEmpty` first), `createPdaAccount` (3 CPIs; griefing-safe).
 - **`Geppetto.Token`**: `TOKEN_ACCOUNT_LEN` (165), `MINT_LEN` (82), `checkProgram`, `checkProgramOr2022`, `accountAmount`, `mintSupply`, `mintDecimals`, `transfer`, `transferChecked`, `transferCheckedSigned`, `mintTo`, `mintToExec`, `burn`, `closeAccountExec`, `initializeAccount3`.
 - **`Geppetto.Pda`**: `requirePda2`, `requirePda3`, `writePdaMarker`, `writeShaSlice`.
 - **`Geppetto.Sysvar`**: `Clock.slot`, `Clock.unixTimestamp`.
-- **`Geppetto.Math`**: `checkedMul64`, `mulDiv64`, `isqrt64`, plus `ui64_sub_one_lt`, `ui8_sub_one_lt`, `ui64_add_one_lt` for `decreasing_by`.
+- **`Geppetto.Math`**: `checkedMul64`, `checkedSub64`, `checkedDiv64`, `mulDiv64`, `isqrt64`, plus `ui64_sub_one_lt`, `ui8_sub_one_lt`, `ui64_add_one_lt` for `decreasing_by`.
+- **`Geppetto.Safe`**: Zero-CU capability views (`SignerView`, `WritableView`, `MutSignerView`, `EmptyView`, `SystemProgView`, `TokenProgView`) + capability-enforced CPIs (`systemTransfer`, `createAccountSigned`, `tokenTransferChecked`, `tokenBurn`).
 - **`Geppetto.Verify`**: `solana_vc h` (peels leading pure guards in O(1)), `solana_bind h with hm` (steps past known monadic call `hm` in O(1)), `readDataU64_ok_iff`, `writeDataU64_ok_iff`.
 
 ---

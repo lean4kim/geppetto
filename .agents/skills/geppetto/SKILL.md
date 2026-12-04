@@ -12,7 +12,7 @@ description: Build, optimize, test, and formally verify zero-heap Solana sBPF pr
    - Fast single-file typecheck (~1–2s): `make check-file FILE=GeppettoExamples/MyProgram.lean`
    - Single sBPF binary build: `make example MODULE=MyProgram OUT=my_program.so`
    - Single LiteSVM test: `make test-one NAME=my_program`
-   - Full proof & axiom audit (`0 sorryAx`): `make proofs`
+   - Full proof & security audit (`0 sorryAx`, 0 raw CPIs): `make audit`
 
 2. **Program Design Rules (Zero-Heap, Minimal CUs)**
    - Define account state once with `account_struct <Name> [(@disc (anchor_acc_disc! "<Name>"))] where ...` (types: `u8`, `u16`, `u32`, `u64`, `pubkey`).
@@ -21,6 +21,8 @@ description: Build, optimize, test, and formally verify zero-heap Solana sBPF pr
      - Auto-generates `<Ctx>.validate`, `<Ctx>.idlAccounts`, and `<Ctx>.validate_sound` (`0 sorryAx`).
    - Mark every instruction handler `@[noinline]` to prevent stack/spill blowup in `entrypoint`.
    - Use `anchor_dispatch entrypoint where anchor_ix_disc! "<name>" => <handler>` so `lazyHeader` + `splitIx` runs *before* per-instruction account parsing.
+   - For `N > 8` accounts, use `parse_accounts input => [a0, a1, ...]` (checks `numAccounts >= N` and `requireNonDup` on every slot).
+   - Prefer `Geppetto.Safe` capability views (`checkSigner`, `checkWritable`, `checkEmpty`, `checkSystemProg`, `checkTokenOr2022Prog`) for 0-CU compile-time safety.
    - For PDA creation on an account verified with `requireEmpty`, prefer 1-CPI `Geppetto.System.createAccountSigned`; if pre-funding griefing is possible, use 3-CPI `Geppetto.System.createPdaAccount`.
 
 3. **Lean-to-sBPF Gotchas**
