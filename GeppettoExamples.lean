@@ -12,6 +12,7 @@ import GeppettoExamples.Proofs
 import GeppettoExamples.AnchorCounter
 import GeppettoExamples.TokenVault
 import GeppettoExamples.MintAndBurn
+import GeppettoExamples.Amm
 
 namespace GeppettoExamples
 end GeppettoExamples

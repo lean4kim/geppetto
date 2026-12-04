@@ -593,6 +593,150 @@ fn test_mint_and_burn() {
     println!("[PASS] mint_and_burn (mint: {} CUs, burn: {} CUs)", cu_mint, cu_burn);
 }
 
+fn test_amm() {
+    let mut svm = LiteSVM::new();
+    let prog_id = Address::new_unique();
+    load_so(&mut svm, prog_id, "amm.so");
+
+    let payer = new_funded_account(&mut svm, 5_000_000_000);
+    let mint_a = create_spl_mint(&mut svm, &payer.pubkey(), 6);
+    let mint_b = create_spl_mint(&mut svm, &payer.pubkey(), 6);
+    let (pool, bump) = Address::find_program_address(
+        &[b"pool", mint_a.as_ref(), mint_b.as_ref()],
+        &prog_id,
+    );
+    let lp_mint = create_spl_mint(&mut svm, &pool, 6);
+    let vault_a = create_spl_token_account(&mut svm, &mint_a, &pool, 0);
+    let vault_b = create_spl_token_account(&mut svm, &mint_b, &pool, 0);
+    let user_ata_a = create_spl_token_account(&mut svm, &mint_a, &payer.pubkey(), 10_000_000);
+    let user_ata_b = create_spl_token_account(&mut svm, &mint_b, &payer.pubkey(), 20_000_000);
+    let user_lp_ata = create_spl_token_account(&mut svm, &lp_mint, &payer.pubkey(), 0);
+
+    // 1. Initialize (fee = 30 bps = 0.30%)
+    let mut init_d = vec![0u8];
+    init_d.extend_from_slice(&30u64.to_le_bytes());
+    init_d.push(bump);
+    let cu_init = send_ix(
+        &mut svm,
+        &payer,
+        &[&payer],
+        Instruction::new_with_bytes(
+            prog_id,
+            &init_d,
+            vec![
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new(pool, false),
+                AccountMeta::new_readonly(mint_a, false),
+                AccountMeta::new_readonly(mint_b, false),
+                AccountMeta::new_readonly(lp_mint, false),
+                AccountMeta::new_readonly(vault_a, false),
+                AccountMeta::new_readonly(vault_b, false),
+                AccountMeta::new_readonly(system_program_id(), false),
+            ],
+        ),
+    )
+    .expect("amm initialize");
+
+    // 2. Deposit (1_000_000 A, 2_000_000 B -> isqrt(2e12) = 1_414_213 LP)
+    let mut dep_d = vec![1u8];
+    dep_d.extend_from_slice(&1_000_000u64.to_le_bytes());
+    dep_d.extend_from_slice(&2_000_000u64.to_le_bytes());
+    dep_d.extend_from_slice(&1_400_000u64.to_le_bytes());
+    let cu_dep = send_ix(
+        &mut svm,
+        &payer,
+        &[&payer],
+        Instruction::new_with_bytes(
+            prog_id,
+            &dep_d,
+            vec![
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new_readonly(pool, false),
+                AccountMeta::new_readonly(mint_a, false),
+                AccountMeta::new_readonly(mint_b, false),
+                AccountMeta::new(lp_mint, false),
+                AccountMeta::new(vault_a, false),
+                AccountMeta::new(vault_b, false),
+                AccountMeta::new(user_ata_a, false),
+                AccountMeta::new(user_ata_b, false),
+                AccountMeta::new(user_lp_ata, false),
+                AccountMeta::new_readonly(token_program_id(), false),
+            ],
+        ),
+    )
+    .expect("amm deposit");
+    assert_eq!(read_token_amount(&svm, &vault_a), 1_000_000);
+    assert_eq!(read_token_amount(&svm, &vault_b), 2_000_000);
+    let lp_bal = read_token_amount(&svm, &user_lp_ata);
+    assert_eq!(lp_bal, 1_414_213);
+
+    // 3. Swap A -> B (100_000 A)
+    let k_before = (read_token_amount(&svm, &vault_a) as u128) * (read_token_amount(&svm, &vault_b) as u128);
+    let mut swap_d = vec![2u8];
+    swap_d.extend_from_slice(&100_000u64.to_le_bytes());
+    swap_d.extend_from_slice(&180_000u64.to_le_bytes());
+    swap_d.push(1);
+    let cu_swap = send_ix(
+        &mut svm,
+        &payer,
+        &[&payer],
+        Instruction::new_with_bytes(
+            prog_id,
+            &swap_d,
+            vec![
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new_readonly(pool, false),
+                AccountMeta::new_readonly(mint_a, false),
+                AccountMeta::new_readonly(mint_b, false),
+                AccountMeta::new(vault_a, false),
+                AccountMeta::new(vault_b, false),
+                AccountMeta::new(user_ata_a, false),
+                AccountMeta::new(user_ata_b, false),
+                AccountMeta::new_readonly(token_program_id(), false),
+            ],
+        ),
+    )
+    .expect("amm swap");
+    let k_after = (read_token_amount(&svm, &vault_a) as u128) * (read_token_amount(&svm, &vault_b) as u128);
+    assert!(k_after >= k_before, "k invariant must not decrease");
+
+    // 4. Withdraw all LP
+    let mut wd_d = vec![3u8];
+    wd_d.extend_from_slice(&lp_bal.to_le_bytes());
+    wd_d.extend_from_slice(&1u64.to_le_bytes());
+    wd_d.extend_from_slice(&1u64.to_le_bytes());
+    let cu_wd = send_ix(
+        &mut svm,
+        &payer,
+        &[&payer],
+        Instruction::new_with_bytes(
+            prog_id,
+            &wd_d,
+            vec![
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new_readonly(pool, false),
+                AccountMeta::new_readonly(mint_a, false),
+                AccountMeta::new_readonly(mint_b, false),
+                AccountMeta::new(lp_mint, false),
+                AccountMeta::new(vault_a, false),
+                AccountMeta::new(vault_b, false),
+                AccountMeta::new(user_ata_a, false),
+                AccountMeta::new(user_ata_b, false),
+                AccountMeta::new(user_lp_ata, false),
+                AccountMeta::new_readonly(token_program_id(), false),
+            ],
+        ),
+    )
+    .expect("amm withdraw");
+    assert_eq!(read_token_amount(&svm, &user_lp_ata), 0);
+    assert_eq!(read_token_amount(&svm, &vault_a), 0);
+    assert_eq!(read_token_amount(&svm, &vault_b), 0);
+    println!(
+        "[PASS] amm (init: {} CUs, deposit: {} CUs, swap: {} CUs, withdraw: {} CUs)",
+        cu_init, cu_dep, cu_swap, cu_wd
+    );
+}
+
 fn main() {
     test_hello_solana();
     test_checking_accounts();
@@ -606,5 +750,6 @@ fn main() {
     test_anchor_counter();
     test_token_vault();
     test_mint_and_burn();
-    println!("All 12 geppetto-tests passed!");
+    test_amm();
+    println!("All 13 geppetto-tests passed!");
 }

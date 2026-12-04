@@ -15,7 +15,8 @@ EXAMPLES_SO := \
 	build/escrow.so \
 	build/anchor_counter.so \
 	build/token_vault.so \
-	build/mint_and_burn.so
+	build/mint_and_burn.so \
+	build/amm.so
 
 check:
 	$(LAKE) build Geppetto GeppettoExamples
@@ -70,6 +71,10 @@ build/mint_and_burn.so: GeppettoExamples/MintAndBurn.lean Geppetto/*.lean
 	mkdir -p build
 	$(LAKE) exe lean-svm build GeppettoExamples.MintAndBurn GeppettoExamples.MintAndBurn.entrypoint -o $@
 
+build/amm.so: GeppettoExamples/Amm.lean Geppetto/*.lean
+	mkdir -p build
+	$(LAKE) exe lean-svm build GeppettoExamples.Amm GeppettoExamples.Amm.entrypoint -o $@
+
 test: build
 	cargo run --release --manifest-path tests/Cargo.toml --bin geppetto-tests
 
@@ -86,6 +91,7 @@ bench-ref:
 	cargo-build-sbf --tools-version v1.52 --manifest-path benches/pinocchio_ref/Cargo.toml --sbf-out-dir benches/ref_so
 	cargo-build-sbf --tools-version v1.52 --manifest-path benches/pinocchio_counter/Cargo.toml --sbf-out-dir benches/ref_so
 	cargo-build-sbf --tools-version v1.52 --manifest-path benches/pinocchio_transfer/Cargo.toml --sbf-out-dir benches/ref_so
+	cargo-build-sbf --tools-version v1.52 --manifest-path benches/pinocchio_amm/Cargo.toml --sbf-out-dir benches/ref_so
 
 idl: check
 	$(LAKE) env lean --run scripts/ExportIdl.lean

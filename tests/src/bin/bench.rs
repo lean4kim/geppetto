@@ -14,6 +14,104 @@ struct BenchRow {
     cus: u64,
 }
 
+fn bench_amm_program(so_path: &std::path::Path) -> (usize, u64, u64, u64, u64) {
+    let mut svm = LiteSVM::new();
+    let prog_id = Address::new_unique();
+    let bytes = fs::read(so_path).unwrap();
+    let sz = bytes.len();
+    svm.add_program(prog_id, &bytes).unwrap();
+
+    let payer = new_funded_account(&mut svm, 5_000_000_000);
+    let mint_a = create_spl_mint(&mut svm, &payer.pubkey(), 6);
+    let mint_b = create_spl_mint(&mut svm, &payer.pubkey(), 6);
+    let (pool, bump) = Address::find_program_address(
+        &[b"pool", mint_a.as_ref(), mint_b.as_ref()],
+        &prog_id,
+    );
+    let lp_mint = create_spl_mint(&mut svm, &pool, 6);
+    let vault_a = create_spl_token_account(&mut svm, &mint_a, &pool, 0);
+    let vault_b = create_spl_token_account(&mut svm, &mint_b, &pool, 0);
+    let user_ata_a = create_spl_token_account(&mut svm, &mint_a, &payer.pubkey(), 10_000_000);
+    let user_ata_b = create_spl_token_account(&mut svm, &mint_b, &payer.pubkey(), 20_000_000);
+    let user_lp_ata = create_spl_token_account(&mut svm, &lp_mint, &payer.pubkey(), 0);
+
+    let mut init_d = vec![0u8];
+    init_d.extend_from_slice(&30u64.to_le_bytes());
+    init_d.push(bump);
+    let cu_init = send_ix(&mut svm, &payer, &[&payer], Instruction::new_with_bytes(
+        prog_id, &init_d, vec![
+            AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new(pool, false),
+            AccountMeta::new_readonly(mint_a, false),
+            AccountMeta::new_readonly(mint_b, false),
+            AccountMeta::new_readonly(lp_mint, false),
+            AccountMeta::new_readonly(vault_a, false),
+            AccountMeta::new_readonly(vault_b, false),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+    )).unwrap();
+
+    let mut dep_d = vec![1u8];
+    dep_d.extend_from_slice(&1_000_000u64.to_le_bytes());
+    dep_d.extend_from_slice(&2_000_000u64.to_le_bytes());
+    dep_d.extend_from_slice(&1_400_000u64.to_le_bytes());
+    let cu_dep = send_ix(&mut svm, &payer, &[&payer], Instruction::new_with_bytes(
+        prog_id, &dep_d, vec![
+            AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new_readonly(pool, false),
+            AccountMeta::new_readonly(mint_a, false),
+            AccountMeta::new_readonly(mint_b, false),
+            AccountMeta::new(lp_mint, false),
+            AccountMeta::new(vault_a, false),
+            AccountMeta::new(vault_b, false),
+            AccountMeta::new(user_ata_a, false),
+            AccountMeta::new(user_ata_b, false),
+            AccountMeta::new(user_lp_ata, false),
+            AccountMeta::new_readonly(token_program_id(), false),
+        ],
+    )).unwrap();
+
+    let mut swap_d = vec![2u8];
+    swap_d.extend_from_slice(&100_000u64.to_le_bytes());
+    swap_d.extend_from_slice(&180_000u64.to_le_bytes());
+    swap_d.push(1);
+    let cu_swap = send_ix(&mut svm, &payer, &[&payer], Instruction::new_with_bytes(
+        prog_id, &swap_d, vec![
+            AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new_readonly(pool, false),
+            AccountMeta::new_readonly(mint_a, false),
+            AccountMeta::new_readonly(mint_b, false),
+            AccountMeta::new(vault_a, false),
+            AccountMeta::new(vault_b, false),
+            AccountMeta::new(user_ata_a, false),
+            AccountMeta::new(user_ata_b, false),
+            AccountMeta::new_readonly(token_program_id(), false),
+        ],
+    )).unwrap();
+
+    let mut wd_d = vec![3u8];
+    wd_d.extend_from_slice(&1_414_213u64.to_le_bytes());
+    wd_d.extend_from_slice(&1u64.to_le_bytes());
+    wd_d.extend_from_slice(&1u64.to_le_bytes());
+    let cu_wd = send_ix(&mut svm, &payer, &[&payer], Instruction::new_with_bytes(
+        prog_id, &wd_d, vec![
+            AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new_readonly(pool, false),
+            AccountMeta::new_readonly(mint_a, false),
+            AccountMeta::new_readonly(mint_b, false),
+            AccountMeta::new(lp_mint, false),
+            AccountMeta::new(vault_a, false),
+            AccountMeta::new(vault_b, false),
+            AccountMeta::new(user_ata_a, false),
+            AccountMeta::new(user_ata_b, false),
+            AccountMeta::new(user_lp_ata, false),
+            AccountMeta::new_readonly(token_program_id(), false),
+        ],
+    )).unwrap();
+
+    (sz, cu_init, cu_dep, cu_swap, cu_wd)
+}
+
 fn main() {
     let mut rows: Vec<BenchRow> = Vec::new();
 
@@ -505,6 +603,16 @@ fn main() {
         rows.push(BenchRow { example: "MintAndBurn", instruction: "burn", so_bytes: sz, cus: cu_burn });
     }
 
+    // 13. Amm (Initialize, Deposit, Swap, Withdraw)
+    {
+        let amm_so = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("build/amm.so");
+        let (sz, cu_init, cu_dep, cu_swap, cu_wd) = bench_amm_program(&amm_so);
+        rows.push(BenchRow { example: "Amm", instruction: "initialize", so_bytes: sz, cus: cu_init });
+        rows.push(BenchRow { example: "Amm", instruction: "deposit", so_bytes: sz, cus: cu_dep });
+        rows.push(BenchRow { example: "Amm", instruction: "swap", so_bytes: sz, cus: cu_swap });
+        rows.push(BenchRow { example: "Amm", instruction: "withdraw", so_bytes: sz, cus: cu_wd });
+    }
+
     let mut md = String::new();
     md.push_str("# Geppetto Benchmarks (LiteSVM, sBPF v3)\n\n");
     md.push_str("Measured directly on compiled sBPF v3 `.so` binaries in `LiteSVM` (`0` heap allocations across every program).\n\n");
@@ -594,6 +702,22 @@ fn main() {
             )).unwrap();
             let gt = rows.iter().find(|r| r.example == "TransferSol" && r.instruction == "transfer_cpi").unwrap();
             h2h.push(("TransferSol", "transfer_cpi", sz, cu, gt.so_bytes, gt.cus));
+        }
+
+        // Amm (Constant-product AMM: Initialize, Deposit, Swap, Withdraw)
+        {
+            let ref_amm = ref_dir.join("pinocchio_amm.so");
+            if ref_amm.exists() {
+                let (psz, p_init, p_dep, p_swap, p_wd) = bench_amm_program(&ref_amm);
+                let gi = rows.iter().find(|r| r.example == "Amm" && r.instruction == "initialize").unwrap();
+                let gd = rows.iter().find(|r| r.example == "Amm" && r.instruction == "deposit").unwrap();
+                let gs = rows.iter().find(|r| r.example == "Amm" && r.instruction == "swap").unwrap();
+                let gw = rows.iter().find(|r| r.example == "Amm" && r.instruction == "withdraw").unwrap();
+                h2h.push(("Amm", "initialize", psz, p_init, gi.so_bytes, gi.cus));
+                h2h.push(("Amm", "deposit", psz, p_dep, gd.so_bytes, gd.cus));
+                h2h.push(("Amm", "swap", psz, p_swap, gs.so_bytes, gs.cus));
+                h2h.push(("Amm", "withdraw", psz, p_wd, gw.so_bytes, gw.cus));
+            }
         }
 
         md.push_str("\n## 2. Same-Machine Head-to-Head: Rust Pinocchio vs. Geppetto (Measured in LiteSVM)\n\n");
