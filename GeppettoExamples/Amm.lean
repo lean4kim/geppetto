@@ -132,9 +132,9 @@ abbrev OFF_BUMP    : UInt64 := Pool.off_bump
   let resB ← Geppetto.Token.accountAmount vaultB
   let lpSupply ← Geppetto.Token.mintSupply lpMint
   let lpToMint : UInt64 ← if lpSupply == 0 then do
-    Geppetto.require (resA == 0 && resB == 0) ProgramError.invalidAccountData
-    let prod ← Geppetto.Math.checkedMul64 amountA amountB
-    pure (Geppetto.Math.isqrt64 prod)
+    Geppetto.require (amountA >= resA && amountB >= resB) ProgramError.invalidAccountData
+    let (pHi, pLo) := Geppetto.Math.mul128 amountA amountB
+    pure (Geppetto.Math.isqrt128 pHi pLo)
   else do
     Geppetto.require (resA > 0 && resB > 0) ProgramError.invalidAccountData
     let lpA ← Geppetto.Math.mulDiv64 amountA lpSupply resA

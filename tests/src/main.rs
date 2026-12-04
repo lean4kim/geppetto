@@ -1080,7 +1080,80 @@ fn test_security_regressions() {
         .is_err());
     }
 
-    println!("[PASS] security_regressions (H4 re-init, H1 LP mint, C1 fake vault, C2 fake dest, H3 quote)");
+    // 4. M5: AMM bootstrap succeeds with dust donation AND >u64 intermediate product (isqrt128)
+    {
+        let mut svm = LiteSVM::new();
+        let prog_id = Address::new_unique();
+        load_so(&mut svm, prog_id, "amm.so");
+        let payer = new_funded_account(&mut svm, 5_000_000_000);
+        let mint_a = create_spl_mint(&mut svm, &payer.pubkey(), 6);
+        let mint_b = create_spl_mint(&mut svm, &payer.pubkey(), 6);
+        let (pool, bump) =
+            Address::find_program_address(&[b"pool", mint_a.as_ref(), mint_b.as_ref()], &prog_id);
+        let lp_mint = create_spl_mint(&mut svm, &pool, 6);
+        // Dust-donated vault_a (1 token) before first LP deposit
+        let vault_a = create_spl_token_account(&mut svm, &mint_a, &pool, 1);
+        let vault_b = create_spl_token_account(&mut svm, &mint_b, &pool, 0);
+
+        let mut init_d = vec![0u8];
+        init_d.extend_from_slice(&30u64.to_le_bytes());
+        init_d.push(bump);
+        send_ix(
+            &mut svm,
+            &payer,
+            &[&payer],
+            Instruction::new_with_bytes(
+                prog_id,
+                &init_d,
+                vec![
+                    AccountMeta::new(payer.pubkey(), true),
+                    AccountMeta::new(pool, false),
+                    AccountMeta::new_readonly(mint_a, false),
+                    AccountMeta::new_readonly(mint_b, false),
+                    AccountMeta::new_readonly(lp_mint, false),
+                    AccountMeta::new_readonly(vault_a, false),
+                    AccountMeta::new_readonly(vault_b, false),
+                    AccountMeta::new_readonly(system_program_id(), false),
+                ],
+            ),
+        )
+        .expect("amm init with dust");
+
+        let dep_amt: u64 = 50_000_000_000; // 5e10 * 5e10 = 2.5e21 > 2^64
+        let user_ata_a = create_spl_token_account(&mut svm, &mint_a, &payer.pubkey(), dep_amt);
+        let user_ata_b = create_spl_token_account(&mut svm, &mint_b, &payer.pubkey(), dep_amt);
+        let user_lp_ata = create_spl_token_account(&mut svm, &lp_mint, &payer.pubkey(), 0);
+        let mut dep_d = vec![1u8];
+        dep_d.extend_from_slice(&dep_amt.to_le_bytes());
+        dep_d.extend_from_slice(&dep_amt.to_le_bytes());
+        dep_d.extend_from_slice(&dep_amt.to_le_bytes());
+        send_ix(
+            &mut svm,
+            &payer,
+            &[&payer],
+            Instruction::new_with_bytes(
+                prog_id,
+                &dep_d,
+                vec![
+                    AccountMeta::new(payer.pubkey(), true),
+                    AccountMeta::new_readonly(pool, false),
+                    AccountMeta::new_readonly(mint_a, false),
+                    AccountMeta::new_readonly(mint_b, false),
+                    AccountMeta::new(lp_mint, false),
+                    AccountMeta::new(vault_a, false),
+                    AccountMeta::new(vault_b, false),
+                    AccountMeta::new(user_ata_a, false),
+                    AccountMeta::new(user_ata_b, false),
+                    AccountMeta::new(user_lp_ata, false),
+                    AccountMeta::new_readonly(token_program_id(), false),
+                ],
+            ),
+        )
+        .expect("amm isqrt128 bootstrap with dust");
+        assert_eq!(read_token_amount(&svm, &user_lp_ata), dep_amt);
+    }
+
+    println!("[PASS] security_regressions (H4 re-init, H1 LP mint, C1 fake vault, C2 fake dest, H3 quote, M5 isqrt128)");
 }
 
 fn main() {

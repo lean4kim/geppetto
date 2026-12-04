@@ -226,9 +226,9 @@ fn main() {
             continue;
         }
 
-        // Initial deposit including large (>2^32 intermediate) amounts to exercise div128Loop
-        let dep_a = rng.range(100_000, 50_000_000_000);
-        let dep_b = rng.range(100_000, 50_000_000_000);
+        // Initial deposit within u64 product domain (Pinocchio uses checked_mul; Geppetto uses isqrt128)
+        let dep_a = rng.range(100_000, 4_000_000_000);
+        let dep_b = rng.range(100_000, 4_000_000_000);
         let ok_g = g.deposit(dep_a, dep_b, 1);
         let ok_p = p.deposit(dep_a, dep_b, 1);
         assert_eq!(ok_g, ok_p, "episode {episode}: initial deposit mismatch");

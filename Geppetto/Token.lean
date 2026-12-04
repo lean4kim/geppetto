@@ -126,7 +126,8 @@ abbrev MINT_LEN          : UInt64 := 82
 
 /-- `TokenInstruction::TransferChecked` (opcode 12) signed by transaction signer `authority`. -/
 @[inline] def transferChecked (tokProg source mint dest authority : AccountView)
-    (amount : UInt64) (decimals : UInt8) : SolanaM Unit :=
+    (amount : UInt64) (decimals : UInt8) : SolanaM Unit := do
+  checkProgramOr2022 tokProg
   LeanSVM.CPI.tokenTransferChecked tokProg source mint dest authority amount decimals
 
 /-- `TokenInstruction::TransferChecked` (opcode 12) signed by a PDA (`signersPtr`, `signersLen`). -/
@@ -172,7 +173,8 @@ abbrev MINT_LEN          : UInt64 := 82
 
 /-- `TokenInstruction::InitializeAccount3` (opcode 18). -/
 @[inline] def initializeAccount3 (tokProg account mint : AccountView) (ownerKeyPtr : Ptr) :
-    SolanaM Unit :=
+    SolanaM Unit := do
+  checkProgramOr2022 tokProg
   LeanSVM.CPI.tokenInitializeAccount3 tokProg account mint ownerKeyPtr
 
 /-- `TokenInstruction::MintTo` (opcode 7) signed by `mintAuthority` (or PDA if `signersPtr != 0`). -/
@@ -200,7 +202,8 @@ abbrev MINT_LEN          : UInt64 := 82
 
 /-- `TokenInstruction::Burn` (opcode 8) signed by `authority`. -/
 @[inline] def burn (tokProg account mint authority : AccountView) (amount : UInt64) :
-    SolanaM Unit :=
+    SolanaM Unit := do
+  checkProgramOr2022 tokProg
   LeanSVM.CPI.tokenBurn tokProg account mint authority amount
 
 /-- `TokenInstruction::Approve` (opcode 4) signed by `owner`. -/
