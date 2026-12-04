@@ -89,6 +89,8 @@ open LeanSVM
 @[noinline] def close (target recipient : AccountView) : SolanaM Unit := do
   requireWritable target
   requireWritable recipient
+  let same ← pubkeyEq (LeanSVM.AccountView.keyPtr target) (LeanSVM.AccountView.keyPtr recipient)
+  SolanaM.require (!same) ProgramError.invalidAccountData
   let lam ← LeanSVM.AccountView.lamports target
   let recLam ← LeanSVM.AccountView.lamports recipient
   let newRecLam ← checkedAdd64 recLam lam

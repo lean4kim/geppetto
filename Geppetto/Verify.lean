@@ -233,14 +233,23 @@ theorem close_requires_writable_and_no_overflow (target recipient : LeanSVM.Acco
       rw [hw2] at h; dsimp only at h
       rcases (requireWritable_ok_iff recipient _ s sw2).mp hw2 with ⟨hsw2, hWr⟩
       rw [hsw2] at h
-      unfold LeanSVM.AccountView.lamports LeanSVM.rawLoadU64 at h
-      dsimp only at h
-      cases hadd : checkedAdd64 (s.readU64 (recipient + ABI.accLamportsOffset))
-          (s.readU64 (target + ABI.accLamportsOffset)) s with
-      | err _ _ => rw [hadd] at h; cases h
-      | ok newRec sadd =>
-        have hspec := (LeanSVM.Verify.checkedAdd64_ok_iff _ _ newRec s sadd).mp hadd
-        exact ⟨hWt, hWr, hspec.1⟩
+      cases hsame : pubkeyEq (LeanSVM.AccountView.keyPtr target) (LeanSVM.AccountView.keyPtr recipient) s with
+      | err _ _ => rw [hsame] at h; cases h
+      | ok isSame ss =>
+        rw [hsame] at h; dsimp only at h
+        have hsp := (LeanSVM.Verify.pubkeyEq_ok_iff _ _ isSame s ss).mp hsame
+        rw [hsp.2] at h
+        cases isSame
+        · unfold SolanaM.require at h; simp [SolanaM.pure] at h
+          unfold LeanSVM.AccountView.lamports LeanSVM.rawLoadU64 at h
+          dsimp only at h
+          cases hadd : checkedAdd64 (s.readU64 (recipient + ABI.accLamportsOffset))
+              (s.readU64 (target + ABI.accLamportsOffset)) s with
+          | err _ _ => rw [hadd] at h; cases h
+          | ok newRec sadd =>
+            have hspec := (LeanSVM.Verify.checkedAdd64_ok_iff _ _ newRec s sadd).mp hadd
+            exact ⟨hWt, hWr, hspec.1⟩
+        · unfold SolanaM.require at h; simp [SolanaM.fail] at h
 
 
 /-! ### 4. Composable `seq_unit_ok` Combinator for Variadic Context Proofs -/

@@ -352,4 +352,44 @@ theorem mulDiv64_fast_spec (a b d q : UInt64) (s s' : SvmState)
   · have hdf : decide (d > 0) = false := decide_eq_false hd
     rw [hdf] at h; simp [SolanaM.fail] at h
 
+
+/-- Checked 64-bit subtraction `a - b` (fails with `arithmeticOverflow` on underflow `a < b`). -/
+@[inline] def checkedSub64 (a b : UInt64) : SolanaM UInt64 := do
+  Geppetto.require (a >= b) ProgramError.arithmeticOverflow
+  return a - b
+
+/-- Checked 64-bit division `a / b` (fails with `arithmeticOverflow` on division by zero). -/
+@[inline] def checkedDiv64 (a b : UInt64) : SolanaM UInt64 := do
+  Geppetto.require (b > 0) ProgramError.arithmeticOverflow
+  return a / b
+
+theorem checkedSub64_spec (a b res : UInt64) (s s' : SvmState)
+    (h : checkedSub64 a b s = .ok res s') :
+    s' = s ∧ b ≤ a ∧ res.toNat = a.toNat - b.toNat := by
+  unfold checkedSub64 Geppetto.require SolanaM.require at h
+  simp only [Bind.bind, SolanaM.bind] at h
+  by_cases hle : b ≤ a
+  · have ht : decide (a ≥ b) = true := decide_eq_true hle
+    rw [ht] at h
+    simp only [↓reduceIte, SolanaM.pure, Pure.pure] at h
+    cases h
+    refine ⟨rfl, hle, ?_⟩
+    exact UInt64.toNat_sub_of_le a b hle
+  · have hf : decide (a ≥ b) = false := decide_eq_false hle
+    rw [hf] at h; simp [SolanaM.fail] at h
+
+theorem checkedDiv64_spec (a b res : UInt64) (s s' : SvmState)
+    (h : checkedDiv64 a b s = .ok res s') :
+    s' = s ∧ b.toNat > 0 ∧ res.toNat = a.toNat / b.toNat := by
+  unfold checkedDiv64 Geppetto.require SolanaM.require at h
+  simp only [Bind.bind, SolanaM.bind] at h
+  by_cases hpos : b > 0
+  · have ht : decide (b > 0) = true := decide_eq_true hpos
+    rw [ht] at h
+    simp only [↓reduceIte, SolanaM.pure, Pure.pure] at h
+    cases h
+    exact ⟨rfl, UInt64.lt_iff_toNat_lt.mp hpos, UInt64.toNat_div a b⟩
+  · have hf : decide (b > 0) = false := decide_eq_false hpos
+    rw [hf] at h; simp [SolanaM.fail] at h
+
 end Geppetto.Math

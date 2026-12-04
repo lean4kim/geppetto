@@ -38,3 +38,5 @@ import GeppettoExamples.Proofs
 #print axioms Geppetto.Math.ui64_add_one_lt
 #print axioms Geppetto.Math.mul128_exact
 #print axioms Geppetto.Math.mulDiv64_fast_spec
+#print axioms Geppetto.Math.checkedSub64_spec
+#print axioms Geppetto.Math.checkedDiv64_spec
