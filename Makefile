@@ -1,4 +1,4 @@
-.PHONY: check check-file build test test-one test-ts proofs audit bench idl example size new clean
+.PHONY: check check-file build test test-one test-ts proofs audit bench diff-fuzz idl example size new clean
 
 ELAN_BIN := $(HOME)/.elan/bin
 LAKE := $(ELAN_BIN)/lake
@@ -89,6 +89,9 @@ audit: check
 
 bench: build
 	cargo run --release --manifest-path tests/Cargo.toml --bin bench
+
+diff-fuzz: build/amm.so
+	cargo run --release --manifest-path tests/Cargo.toml --bin diff_fuzz
 
 bench-ref:
 	cargo-build-sbf --tools-version v1.52 --manifest-path benches/pinocchio_ref/Cargo.toml --sbf-out-dir benches/ref_so
