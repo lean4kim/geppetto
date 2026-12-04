@@ -352,6 +352,271 @@ theorem mulDiv64_fast_spec (a b d q : UInt64) (s s' : SvmState)
   · have hdf : decide (d > 0) = false := decide_eq_false hd
     rw [hdf] at h; simp [SolanaM.fail] at h
 
+private theorem u64_shr63 (x : UInt64) : (x >>> 63).toNat = x.toNat / 2 ^ 63 := by
+  rw [UInt64.toNat_shiftRight]
+  have h63 : UInt64.toNat 63 % 64 = 63 := rfl
+  rw [h63, Nat.shiftRight_eq_div_pow]
+
+private theorem u64_shl1 (x : UInt64) : (x <<< 1).toNat = (x.toNat * 2) % 2 ^ 64 := by
+  rw [UInt64.toNat_shiftLeft]
+  have h1 : UInt64.toNat 1 % 64 = 1 := rfl
+  rw [h1, Nat.shiftLeft_eq]
+
+private theorem u64_shl1_or_shr63 (hi lo : UInt64) :
+    ((hi <<< 1) ||| (lo >>> 63)).toNat = (hi.toNat * 2) % 2 ^ 64 + lo.toNat / 2 ^ 63 := by
+  have hor : ((hi <<< 1) ||| (lo >>> 63)) = (hi <<< 1) + (lo >>> 63) := by
+    symm
+    apply UInt64.toBitVec_inj.mp
+    simp only [UInt64.toBitVec_add, UInt64.toBitVec_or]
+    apply BitVec.add_eq_or_of_and_eq_zero
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi_lt
+    simp only [UInt64.toBitVec_shiftLeft, UInt64.toBitVec_shiftRight, BitVec.getLsbD_and, BitVec.getLsbD_zero]
+    by_cases h0 : i = 0
+    · subst h0; simp
+    · simp
+      intro _ _ _
+      exact BitVec.getLsbD_of_ge _ _ (by omega)
+  rw [hor, UInt64.toNat_add, u64_shl1, u64_shr63]
+  have hsz : UInt64.size = 2 ^ 64 := rfl
+  have hlo_lt : lo.toNat < 2 ^ 64 := lo.toBitVec.isLt
+  have heven : (hi.toNat * 2) % 2 ^ 64 ≤ 2 ^ 64 - 2 := by omega
+  have hbit_le : lo.toNat / 2 ^ 63 ≤ 1 := by omega
+  exact Nat.mod_eq_of_lt (by omega)
+
+private theorem u64_shl1_or_one (q : UInt64) (hq : q.toNat < 2 ^ 63) :
+    ((q <<< 1) ||| 1).toNat = q.toNat * 2 + 1 := by
+  have hor : ((q <<< 1) ||| (1 : UInt64)) = (q <<< 1) + 1 := by
+    symm
+    apply UInt64.toBitVec_inj.mp
+    simp only [UInt64.toBitVec_add, UInt64.toBitVec_or]
+    apply BitVec.add_eq_or_of_and_eq_zero
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi_lt
+    simp only [UInt64.toBitVec_shiftLeft, BitVec.getLsbD_and, BitVec.getLsbD_zero]
+    by_cases h0 : i = 0
+    · subst h0; simp
+    · have h1 : (1#64).getLsbD i = false := by
+        simp [BitVec.getLsbD, Nat.testBit, Nat.shiftRight_eq_div_pow]
+        have hpow : (2 : Nat) ^ 1 ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) (by omega : 1 ≤ i)
+        rw [Nat.div_eq_of_lt (Nat.lt_of_lt_of_le (by decide) hpow)]
+      simp [h1]
+  rw [hor, UInt64.toNat_add, u64_shl1]
+  have hsz : UInt64.size = 2 ^ 64 := rfl
+  have h1 : (1 : UInt64).toNat = 1 := rfl
+  rw [h1, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+
+private theorem div128Loop_spec_aux : ∀ (k : Nat) (step hi lo d q : UInt64),
+    step.toNat = k →
+    k ≤ 64 →
+    d.toNat > 0 →
+    hi.toNat < d.toNat →
+    q.toNat * 2 ^ k * d.toNat + hi.toNat * 2 ^ k + lo.toNat / 2 ^ (64 - k) < 2 ^ 64 * d.toNat →
+    (div128Loop step hi lo d q).toNat =
+      (q.toNat * 2 ^ k * d.toNat + hi.toNat * 2 ^ k + lo.toNat / 2 ^ (64 - k)) / d.toNat := by
+  intro k
+  induction k with
+  | zero =>
+    intro step hi lo d q hstep _ hd hhi _
+    have hs0 : step = 0 := by
+      cases step with | ofBitVec bv =>
+        congr 1; exact BitVec.eq_of_toNat_eq (by simpa using hstep)
+    rw [div128Loop]; simp [hs0]
+    have hlo_lt : lo.toNat < 2 ^ 64 := lo.toBitVec.isLt
+    have hdiv0 : lo.toNat / 2 ^ 64 = 0 := Nat.div_eq_of_lt hlo_lt
+    simp only [hdiv0, Nat.add_zero]
+    rw [Nat.add_comm (q.toNat * d.toNat) hi.toNat]
+    rw [Nat.add_mul_div_right _ _ hd, Nat.div_eq_of_lt hhi, Nat.zero_add]
+  | succ k ih =>
+    intro step hi lo d q hstep hk hd hhi hbound
+    have hsne : (step == 0) = false := by
+      apply beq_false_of_ne
+      intro h0; subst h0; simp at hstep
+    rw [div128Loop, hsne]; simp only [Bool.false_eq_true, ↓reduceIte]
+    have hstep_sub : (step - 1).toNat = k := by
+      rw [UInt64.toNat_sub_of_le step 1 (UInt64.le_iff_toNat_le.mpr (by have : (1 : UInt64).toNat = 1 := rfl; omega))]
+      have : (1 : UInt64).toNat = 1 := rfl
+      omega
+    have hpow_ge : 2 ^ (k + 1) ≥ 2 := by
+      have : 2 ^ (k + 1) = 2 * 2 ^ k := by rw [Nat.pow_succ, Nat.mul_comm]
+      have : 2 ^ k ≥ 1 := Nat.one_le_pow k 2 (by decide)
+      omega
+    have hq_lt63 : q.toNat < 2 ^ 63 := by
+      have hmul : q.toNat * 2 ^ (k + 1) * d.toNat < 2 ^ 64 * d.toNat := by
+        exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hbound)
+      have hq2k : q.toNat * 2 ^ (k + 1) < 2 ^ 64 := by
+        exact Nat.lt_of_mul_lt_mul_right hmul
+      have h2k : q.toNat * 2 ≤ q.toNat * 2 ^ (k + 1) := Nat.mul_le_mul_left _ hpow_ge
+      omega
+    let topBit := hi >>> 63
+    let hi' := (hi <<< 1) ||| (lo >>> 63)
+    let lo' := lo <<< 1
+    let q' := q <<< 1
+    let P := hi.toNat * 2 + lo.toNat / 2 ^ 63
+    have hhi_lt64 : hi.toNat < 2 ^ 64 := hi.toBitVec.isLt
+    have hlo_lt64 : lo.toNat < 2 ^ 64 := lo.toBitVec.isLt
+    have hd_lt64 : d.toNat < 2 ^ 64 := d.toBitVec.isLt
+    have hhi'_eq : hi'.toNat = (hi.toNat * 2) % 2 ^ 64 + lo.toNat / 2 ^ 63 := u64_shl1_or_shr63 hi lo
+    have hlo'_eq : lo'.toNat = (lo.toNat * 2) % 2 ^ 64 := u64_shl1 lo
+    have hq'_eq : q'.toNat = q.toNat * 2 := by
+      dsimp only [q']; rw [u64_shl1, Nat.mod_eq_of_lt (by omega)]
+    have htop : (topBit != 0) = true ↔ hi.toNat ≥ 2 ^ 63 := by
+      dsimp only [topBit]
+      rw [bne_iff_ne, ne_eq, ← UInt64.toNat_inj]
+      have h0 : (0 : UInt64).toNat = 0 := rfl
+      rw [h0, u64_shr63]
+      omega
+    have hlo_decomp : lo.toNat / 2 ^ (64 - (k + 1)) =
+        (lo.toNat / 2 ^ 63) * 2 ^ k + lo'.toNat / 2 ^ (64 - k) := by
+      have hpow63 : (2 ^ 63 : Nat) = 2 ^ (64 - (k + 1)) * 2 ^ k := by
+        rw [← Nat.pow_add]; congr 1; omega
+      have hpow64 : (2 ^ 64 : Nat) = 2 * 2 ^ 63 := rfl
+      have hpow_k1 : (2 ^ (64 - k) : Nat) = 2 * 2 ^ (64 - (k + 1)) := by
+        have : 64 - k = (64 - (k + 1)) + 1 := by omega
+        rw [this, Nat.pow_succ, Nat.mul_comm]
+      rw [hlo'_eq]
+      have hmod2 : (lo.toNat * 2) % (2 * 2 ^ 63) = 2 * (lo.toNat % 2 ^ 63) := by
+        rw [Nat.mul_comm lo.toNat 2, Nat.mul_mod_mul_left]
+      rw [hpow64, hmod2, hpow_k1, Nat.mul_div_mul_left _ _ (by decide)]
+      have hdiv_mod : lo.toNat = (lo.toNat / 2 ^ 63) * 2 ^ 63 + lo.toNat % 2 ^ 63 := by
+        rw [Nat.mul_comm, Nat.div_add_mod]
+      calc lo.toNat / 2 ^ (64 - (k + 1))
+          = ((lo.toNat / 2 ^ 63) * 2 ^ 63 + lo.toNat % 2 ^ 63) / 2 ^ (64 - (k + 1)) := by rw [← hdiv_mod]
+        _ = ((lo.toNat / 2 ^ 63) * 2 ^ k * 2 ^ (64 - (k + 1)) + lo.toNat % 2 ^ 63) / 2 ^ (64 - (k + 1)) := by
+            rw [hpow63, Nat.mul_assoc, Nat.mul_comm (2 ^ (64 - (k + 1))) (2 ^ k), ← Nat.mul_assoc]
+        _ = (lo.toNat / 2 ^ 63) * 2 ^ k + (lo.toNat % 2 ^ 63) / 2 ^ (64 - (k + 1)) := by
+            rw [Nat.add_comm, Nat.add_mul_div_right _ _ (Nat.pow_pos (by decide)), Nat.add_comm]
+    have hP_sum : P * 2 ^ k + lo'.toNat / 2 ^ (64 - k) =
+        hi.toNat * 2 ^ (k + 1) + lo.toNat / 2 ^ (64 - (k + 1)) := by
+      dsimp only [P]
+      rw [hlo_decomp, Nat.add_mul]
+      have h2k1 : hi.toNat * 2 * 2 ^ k = hi.toNat * 2 ^ (k + 1) := by
+        rw [Nat.mul_assoc, Nat.pow_succ, Nat.mul_comm (2 ^ k) 2]
+      rw [h2k1]; omega
+    by_cases hcond : (topBit != 0 || hi' >= d) = true
+    · have hcond' : (hi >>> 63 != 0 || decide (hi <<< 1 ||| lo >>> 63 ≥ d)) = true := hcond
+      simp only [hcond', ↓reduceIte]
+      have hP_ge : P ≥ d.toNat := by
+        rcases Bool.or_eq_true_iff.mp hcond with ht | hge
+        · have := htop.mp ht; dsimp only [P]; omega
+        · have hge' : d.toNat ≤ hi'.toNat := UInt64.le_iff_toNat_le.mp (decide_eq_true_eq.mp hge)
+          have : hi'.toNat ≤ P := by rw [hhi'_eq]; dsimp only [P]; omega
+          omega
+      have hhi_sub : (hi' - d).toNat = P - d.toNat := by
+        have hP_lt : P < 2 * d.toNat := by dsimp only [P]; omega
+        by_cases htop_b : hi.toNat ≥ 2 ^ 63
+        · have hhi'_val : hi'.toNat + 2 ^ 64 = P := by
+            rw [hhi'_eq]; dsimp only [P]; omega
+          have hsub_wrap : (hi' - d).toNat = (hi'.toNat + 2 ^ 64 - d.toNat) % 2 ^ 64 := by
+            rw [UInt64.toNat_sub]
+            congr 1; omega
+          rw [hsub_wrap, hhi'_val]
+          exact Nat.mod_eq_of_lt (by omega)
+        · have hhi'_val : hi'.toNat = P := by
+            rw [hhi'_eq]; dsimp only [P]; omega
+          rw [UInt64.toNat_sub_of_le hi' d (UInt64.le_iff_toNat_le.mpr (by omega)), hhi'_val]
+      have hhi_next : (hi' - d).toNat < d.toNat := by rw [hhi_sub]; dsimp only [P]; omega
+      have hq_next : (q' ||| 1).toNat = q.toNat * 2 + 1 := u64_shl1_or_one q hq_lt63
+      have hval_eq : (q' ||| 1).toNat * 2 ^ k * d.toNat + (hi' - d).toNat * 2 ^ k + lo'.toNat / 2 ^ (64 - k) =
+          q.toNat * 2 ^ (k + 1) * d.toNat + hi.toNat * 2 ^ (k + 1) + lo.toNat / 2 ^ (64 - (k + 1)) := by
+        have h2k1 : (2 : Nat) ^ (k + 1) = 2 * 2 ^ k := by rw [Nat.pow_succ, Nat.mul_comm]
+        calc (q' ||| 1).toNat * 2 ^ k * d.toNat + (hi' - d).toNat * 2 ^ k + lo'.toNat / 2 ^ (64 - k)
+            = (q.toNat * 2 + 1) * 2 ^ k * d.toNat + (P - d.toNat) * 2 ^ k + lo'.toNat / 2 ^ (64 - k) := by
+                rw [hq_next, hhi_sub]
+          _ = q.toNat * (2 * 2 ^ k) * d.toNat + P * 2 ^ k + lo'.toNat / 2 ^ (64 - k) := by
+                have h1 : (q.toNat * 2 + 1) * 2 ^ k * d.toNat + (P - d.toNat) * 2 ^ k =
+                    q.toNat * (2 * 2 ^ k) * d.toNat + P * 2 ^ k := by
+                  rw [Nat.add_mul, Nat.add_mul, Nat.one_mul, Nat.sub_mul,
+                    Nat.mul_assoc q.toNat 2 (2 ^ k), Nat.mul_comm (2 ^ k) d.toNat]
+                  have hle : d.toNat * 2 ^ k ≤ P * 2 ^ k := Nat.mul_le_mul_right _ hP_ge
+                  omega
+                rw [h1]
+          _ = q.toNat * 2 ^ (k + 1) * d.toNat + (P * 2 ^ k + lo'.toNat / 2 ^ (64 - k)) := by
+                rw [← h2k1, Nat.add_assoc]
+          _ = q.toNat * 2 ^ (k + 1) * d.toNat + hi.toNat * 2 ^ (k + 1) + lo.toNat / 2 ^ (64 - (k + 1)) := by
+                rw [hP_sum, Nat.add_assoc]
+      have hbound' : (q' ||| 1).toNat * 2 ^ k * d.toNat + (hi' - d).toNat * 2 ^ k + lo'.toNat / 2 ^ (64 - k) < 2 ^ 64 * d.toNat := by
+        omega
+      rw [ih (step - 1) (hi' - d) lo' d (q' ||| 1) hstep_sub (by omega) hd hhi_next hbound', hval_eq]
+    · have hcond_f : (topBit != 0 || hi' >= d) = false := Bool.eq_false_iff.mpr hcond
+      have hcond_f' : (hi >>> 63 != 0 || decide (hi <<< 1 ||| lo >>> 63 ≥ d)) = false := hcond_f
+      simp only [hcond_f', Bool.false_eq_true, ↓reduceIte]
+      have htop_f : (topBit != 0) = false := by
+        cases ht : (topBit != 0)
+        · rfl
+        · simp [ht] at hcond_f
+      have hhi_lt63 : ¬(hi.toNat ≥ 2 ^ 63) := fun h => by
+        have := htop.mpr h; rw [this] at htop_f; cases htop_f
+      have hhi'_val : hi'.toNat = P := by
+        rw [hhi'_eq]; dsimp only [P]; omega
+      have hhi_next : hi'.toNat < d.toNat := Nat.lt_of_not_le fun hnot => by
+        have hle : d ≤ hi' := UInt64.le_iff_toNat_le.mpr hnot
+        simp [hle] at hcond_f
+      have hval_eq : q'.toNat * 2 ^ k * d.toNat + hi'.toNat * 2 ^ k + lo'.toNat / 2 ^ (64 - k) =
+          q.toNat * 2 ^ (k + 1) * d.toNat + hi.toNat * 2 ^ (k + 1) + lo.toNat / 2 ^ (64 - (k + 1)) := by
+        rw [hq'_eq, hhi'_val]
+        have h2k1 : (2 : Nat) ^ (k + 1) = 2 * 2 ^ k := by rw [Nat.pow_succ, Nat.mul_comm]
+        have hqmul : q.toNat * 2 * 2 ^ k * d.toNat = q.toNat * 2 ^ (k + 1) * d.toNat := by
+          rw [h2k1, Nat.mul_assoc q.toNat 2 (2 ^ k)]
+        omega
+      have hbound' : q'.toNat * 2 ^ k * d.toNat + hi'.toNat * 2 ^ k + lo'.toNat / 2 ^ (64 - k) < 2 ^ 64 * d.toNat := by
+        omega
+      rw [ih (step - 1) hi' lo' d q' hstep_sub (by omega) hd hhi_next hbound', hval_eq]
+
+/-- Exactness of `div128Loop` for 64 iterations: when `hi < d` and `d > 0`,
+    `div128Loop 64 hi lo d 0 = (hi * 2^64 + lo) / d`. -/
+theorem div128Loop_spec (hi lo d : UInt64)
+    (hd : d.toNat > 0) (hhi : hi.toNat < d.toNat) :
+    (div128Loop 64 hi lo d 0).toNat = (hi.toNat * 2 ^ 64 + lo.toNat) / d.toNat := by
+  have h64 : (64 : UInt64).toNat = 64 := rfl
+  have h0 : (0 : UInt64).toNat = 0 := rfl
+  have hlo : lo.toNat < 2 ^ 64 := lo.toBitVec.isLt
+  have hbound : (0 : UInt64).toNat * 2 ^ 64 * d.toNat + hi.toNat * 2 ^ 64 + lo.toNat / 2 ^ (64 - 64) <
+      2 ^ 64 * d.toNat := by
+    rw [h0, Nat.sub_self, Nat.pow_zero, Nat.div_one]
+    have hmul0 : 0 * 2 ^ 64 * d.toNat = 0 := by simp
+    rw [hmul0, Nat.zero_add]
+    have hle : (hi.toNat + 1) * 2 ^ 64 ≤ d.toNat * 2 ^ 64 := Nat.mul_le_mul_right _ hhi
+    rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm d.toNat (2 ^ 64)] at hle
+    omega
+  have hspec := div128Loop_spec_aux 64 64 hi lo d 0 h64 (Nat.le_refl 64) hd hhi hbound
+  simpa [h0] using hspec
+
+/-- Full exactness of `mulDiv64` across both the fast path (`hi == 0`) and the
+    128-bit long-division path (`0 < hi < d`). -/
+theorem mulDiv64_spec (a b d q : UInt64) (s s' : SvmState)
+    (h : mulDiv64 a b d s = .ok q s') :
+    s' = s ∧ d.toNat > 0 ∧ q.toNat = (a.toNat * b.toNat) / d.toNat := by
+  have hex := mul128_exact a b
+  unfold mulDiv64 at h
+  simp only [Geppetto.require, SolanaM.require, Bind.bind, SolanaM.bind] at h
+  by_cases hd : d > 0
+  · have hdt : decide (d > 0) = true := decide_eq_true hd
+    rw [hdt] at h
+    simp only [↓reduceIte] at h
+    have hd_pos : d.toNat > 0 := UInt64.lt_iff_toNat_lt.mp hd
+    by_cases hhi0 : (mul128 a b).1 = 0
+    · simp only [hhi0, beq_self_eq_true, ↓reduceIte, SolanaM.pure, Pure.pure] at h
+      cases h
+      refine ⟨rfl, hd_pos, ?_⟩
+      rw [UInt64.toNat_div]
+      have hlo : (mul128 a b).2.toNat = a.toNat * b.toNat := by
+        rw [hhi0] at hex; simpa using hex
+      rw [hlo]
+    · have hbeq : ((mul128 a b).1 == 0) = false := beq_false_of_ne hhi0
+      simp only [hbeq, Bool.false_eq_true, ↓reduceIte] at h
+      by_cases hlt : (mul128 a b).1 < d
+      · have hltt : decide ((mul128 a b).1 < d) = true := decide_eq_true hlt
+        rw [hltt] at h
+        simp only [↓reduceIte, SolanaM.pure, Pure.pure] at h
+        cases h
+        refine ⟨rfl, hd_pos, ?_⟩
+        rw [div128Loop_spec _ _ _ hd_pos (UInt64.lt_iff_toNat_lt.mp hlt), hex]
+      · have hltf : decide ((mul128 a b).1 < d) = false := decide_eq_false hlt
+        rw [hltf] at h; simp [SolanaM.pure, SolanaM.fail, SolanaM.bind] at h
+  · have hdf : decide (d > 0) = false := decide_eq_false hd
+    rw [hdf] at h; simp [SolanaM.fail] at h
+
 
 /-- Checked 64-bit subtraction `a - b` (fails with `arithmeticOverflow` on underflow `a < b`). -/
 @[inline] def checkedSub64 (a b : UInt64) : SolanaM UInt64 := do
