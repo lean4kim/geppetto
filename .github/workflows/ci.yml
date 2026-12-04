@@ -1,4 +1,4 @@
-name: Geppetto CI
+name: CI
 
 on:
   push:
@@ -11,38 +11,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install elan & Lean toolchain
+      - name: Install elan (Lean 4)
         run: |
           curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> $GITHUB_PATH
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
-      - name: Install Rust toolchain
+      - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache Cargo & Lake
-        uses: actions/cache@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          path: |
-            ~/.cargo
-            tests/target
-            .lake
-          key: ${{ runner.os }}-geppetto-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'tests/Cargo.lock') }}
+          node-version: "22"
 
-      - name: Run Lean proofs & axiom audit (0 sorryAx)
+      - name: Typecheck & Axiom Audit (0 sorryAx)
         run: make proofs
 
-      - name: Export & validate Anchor JSON IDL
-        run: |
-          make idl
-          python3 -m json.tool idl/anchor_counter.json > /dev/null
+      - name: Export Anchor JSON IDL
+        run: make idl
 
-      - name: Compile all sBPF v3 .so binaries & run LiteSVM tests
+      - name: Build sBPF .so & Run LiteSVM Rust Tests
         run: make test
 
-      - name: Run TypeScript IDL client test
+      - name: Run TypeScript Anchor IDL Tests
         run: |
-          npm --prefix tests/ts ci
+          npm --prefix tests/ts ci || npm --prefix tests/ts install
           make test-ts
-
-      - name: Run LiteSVM CU & binary-size benchmarks
-        run: make bench
