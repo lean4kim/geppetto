@@ -57,27 +57,13 @@ abbrev IX_REFUND : UInt8 := 2
   rawStoreU32 ptr       0x72637365 -- "escr"
   rawStoreU16 (ptr + 4) 0x776f     -- "ow"
 
-/-- Verify Escrow PDA: `["escrow", makerKeyPtr, seed_le8, bump]`. -/
+/-- Verify Escrow PDA: `["escrow", makerKeyPtr, seed_le8, bump]` via `sol_create_program_address`. -/
 @[noinline] def verifyEscrowPda
     (escrowKeyPtr makerKeyPtr progIdPtr : Ptr) (seed : UInt64) (bump : UInt8) : SolanaM Unit := do
-  let buf ← rawStackAlloc 192
-  -- [0..6]: "escrow", [8..16]: seed, [16]: bump, [17..38]: marker, [48..80]: out, [80..192]: 7 slices
+  let buf ← rawStackAlloc 16
   writeEscrowTag buf
   rawStoreU64 (buf + 8) seed
-  rawStoreU8 (buf + 16) bump
-  Geppetto.Pda.writePdaMarker (buf + 17)
-  let outPtr := buf + 48
-  let slices := buf + 80
-  Geppetto.Pda.writeShaSlice slices 0 buf 6
-  Geppetto.Pda.writeShaSlice slices 1 makerKeyPtr 32
-  Geppetto.Pda.writeShaSlice slices 2 (buf + 8) 8
-  Geppetto.Pda.writeShaSlice slices 3 (buf + 16) 1
-  Geppetto.Pda.writeShaSlice slices 4 progIdPtr 32
-  Geppetto.Pda.writeShaSlice slices 5 (buf + 17) 21
-  let rc ← sha256 slices 6 outPtr
-  SolanaM.require (rc == 0) ProgramError.invalidSeeds
-  let eq ← pubkeyEq escrowKeyPtr outPtr
-  SolanaM.require eq ProgramError.invalidSeeds
+  Geppetto.Pda.requirePda3 escrowKeyPtr progIdPtr buf 6 makerKeyPtr 32 (buf + 8) 8 bump
 
 /-- Build 4-seed `SolSignerSeedsC` `["escrow", makerKeyPtr, seed_le8, [bump]]` in `sbuf` (96B). -/
 @[noinline] def writeEscrowSigner

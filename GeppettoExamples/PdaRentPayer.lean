@@ -19,21 +19,9 @@ open Geppetto
   rawStoreU16 (ptr + 8) 0x746c             -- "lt"
 
 @[noinline] def verifyRentVaultPda (vaultKeyPtr progIdPtr : Ptr) (bump : UInt8) : SolanaM Unit := do
-  let buf ← rawStackAlloc 144
-  -- [0..10]: "rent_vault", [10]: bump, [11..32]: marker, [32..64]: outPtr, [64..128]: 4 slices
+  let buf ← rawStackAlloc 16
   writeVaultSeed buf
-  rawStoreU8 (buf + 10) bump
-  Geppetto.Pda.writePdaMarker (buf + 11)
-  let outPtr := buf + 32
-  let slices := buf + 64
-  Geppetto.Pda.writeShaSlice slices 0 buf 10
-  Geppetto.Pda.writeShaSlice slices 1 (buf + 10) 1
-  Geppetto.Pda.writeShaSlice slices 2 progIdPtr 32
-  Geppetto.Pda.writeShaSlice slices 3 (buf + 11) 21
-  let rc ← sha256 slices 4 outPtr
-  SolanaM.require (rc == 0) ProgramError.invalidSeeds
-  let eq ← pubkeyEq vaultKeyPtr outPtr
-  SolanaM.require eq ProgramError.invalidSeeds
+  Geppetto.Pda.requirePda1 vaultKeyPtr progIdPtr buf 10 bump
 
 def entrypoint (input : Ptr) : SolanaM Unit := do
   let (vault, recipient, sysProg, ix, progId) ←

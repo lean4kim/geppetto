@@ -5,7 +5,7 @@ defaultTargets = ["Geppetto"]
 [[require]]
 name = "lean-svm"
 git = "https://github.com/aeyakovenko/lean-svm"
-rev = "02e09746138ef5d6840ce387085aa7ad2eb96b80"
+rev = "9e178628c6867db2efb45ed32f468e6d30caf6f3"
 
 [[lean_lib]]
 name = "Geppetto"

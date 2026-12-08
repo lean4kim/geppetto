@@ -130,6 +130,20 @@ structure PdaView where
   Geppetto.Pda.requirePda3 (LeanSVM.AccountView.keyPtr acc) progIdPtr s0Ptr s0Len s1Ptr s1Len s2Ptr s2Len bump
   return ⟨acc⟩
 
+/-- Verify `acc` is the canonical 2-seed PDA via `sol_try_find_program_address` and return `(PdaView, bump)`. -/
+@[inline] def checkCanonicalPda2 (acc : AccountView) (progIdPtr s0Ptr : Ptr) (s0Len : UInt64)
+    (s1Ptr : Ptr) (s1Len : UInt64) : SolanaM (PdaView × UInt8) := do
+  Geppetto.AccountView.requireNonDup acc
+  let bump ← Geppetto.Pda.requireCanonicalPda2 (LeanSVM.AccountView.keyPtr acc) progIdPtr s0Ptr s0Len s1Ptr s1Len
+  return (⟨acc⟩, bump)
+
+/-- Verify `acc` is the canonical 3-seed PDA via `sol_try_find_program_address` and return `(PdaView, bump)`. -/
+@[inline] def checkCanonicalPda3 (acc : AccountView) (progIdPtr s0Ptr : Ptr) (s0Len : UInt64)
+    (s1Ptr : Ptr) (s1Len : UInt64) (s2Ptr : Ptr) (s2Len : UInt64) : SolanaM (PdaView × UInt8) := do
+  Geppetto.AccountView.requireNonDup acc
+  let bump ← Geppetto.Pda.requireCanonicalPda3 (LeanSVM.AccountView.keyPtr acc) progIdPtr s0Ptr s0Len s1Ptr s1Len s2Ptr s2Len
+  return (⟨acc⟩, bump)
+
 /-! ### Capability-Enforced CPIs (Impossible to Call Without Verified Capabilities) -/
 
 /-- Type-safe System transfer: requires verified `SystemProgView`, `MutSignerView`, and `WritableView`. -/

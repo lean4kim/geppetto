@@ -879,6 +879,80 @@ fn test_remaining_and_sysvars() {
     );
 }
 
+fn test_native_pda_and_return_data() {
+    let mut svm = LiteSVM::new();
+    let prog_id = Address::new_unique();
+    load_so(&mut svm, prog_id, "checking_accounts.so");
+    let payer = new_funded_account(&mut svm, 1_000_000_000);
+    let out = Keypair::new();
+    set_program_account(&mut svm, out.pubkey(), prog_id, vec![0u8; 8], 1_000_000);
+
+    // 1. Canonical PDA derivation & verification (sol_try_find_program_address + sol_create_program_address)
+    let seed = b"seed";
+    let (expected_pda, expected_bump) =
+        Address::find_program_address(&[seed, payer.pubkey().as_ref()], &prog_id);
+    let mut ix_pda = vec![3u8];
+    ix_pda.extend_from_slice(seed);
+    let cu_pda = send_ix(
+        &mut svm,
+        &payer,
+        &[&payer],
+        Instruction::new_with_bytes(
+            prog_id,
+            &ix_pda,
+            vec![
+                AccountMeta::new(out.pubkey(), false),
+                AccountMeta::new_readonly(expected_pda, false),
+                AccountMeta::new_readonly(payer.pubkey(), false),
+            ],
+        ),
+    )
+    .expect("native_pda");
+    let out_data = svm.get_account(&out.pubkey()).unwrap().data;
+    assert_eq!(u64::from_le_bytes(out_data[..8].try_into().unwrap()), expected_bump as u64);
+
+    // Wrong PDA must fail
+    let fake_pda = Address::new_unique();
+    assert!(send_ix(
+        &mut svm,
+        &payer,
+        &[&payer],
+        Instruction::new_with_bytes(
+            prog_id,
+            &ix_pda,
+            vec![
+                AccountMeta::new(out.pubkey(), false),
+                AccountMeta::new_readonly(fake_pda, false),
+                AccountMeta::new_readonly(payer.pubkey(), false),
+            ],
+        ),
+    )
+    .is_err());
+
+    // 2. Return data roundtrip (sol_set_return_data + null size probe + sol_get_return_data)
+    let magic: u64 = 0x1122_3344_5566_7788;
+    let mut ix_ret = vec![4u8];
+    ix_ret.extend_from_slice(&magic.to_le_bytes());
+    let cu_ret = send_ix(
+        &mut svm,
+        &payer,
+        &[&payer],
+        Instruction::new_with_bytes(
+            prog_id,
+            &ix_ret,
+            vec![AccountMeta::new(out.pubkey(), false)],
+        ),
+    )
+    .expect("return_data_roundtrip");
+    let ret_out = svm.get_account(&out.pubkey()).unwrap().data;
+    assert_eq!(u64::from_le_bytes(ret_out[..8].try_into().unwrap()), magic);
+
+    println!(
+        "[PASS] native_pda_and_return_data (pda: {} CUs, return_data: {} CUs)",
+        cu_pda, cu_ret
+    );
+}
+
 fn test_amm() {
     let mut svm = LiteSVM::new();
     let prog_id = Address::new_unique();
@@ -1608,6 +1682,7 @@ fn main() {
         ("mint_and_burn", test_mint_and_burn),
         ("token_parity", test_token_parity),
         ("remaining_and_sysvars", test_remaining_and_sysvars),
+        ("native_pda_and_return_data", test_native_pda_and_return_data),
         ("amm", test_amm),
         ("token2022_transfer", test_token2022_transfer),
         ("security_regressions", test_security_regressions),

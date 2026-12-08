@@ -32,7 +32,7 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
     Geppetto.AccountView.requireDataLen acc 8
     Geppetto.Log.msg "CheckingAccounts: all checks passed"
   else
-    let (tag, _, _) ← Geppetto.Entrypoint.splitTag1 ix.ptr ix.len
+    let (tag, payloadPtr, payloadLen) ← Geppetto.Entrypoint.splitTag1 ix.ptr ix.len
     if tag == 1 then
       let c ← Geppetto.Entrypoint.AccountCursor.fromInput input
       let (dest, c') ← c.next
@@ -52,6 +52,30 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
       let curIdx ← Geppetto.Sysvar.Instructions.currentIndex ixSysvar
       rawStoreU64 (LeanSVM.AccountView.dataPtr outW.raw)
         (slots + nIx.toUInt64 * 1000 + curIdx.toUInt64)
+    else if tag == 3 then
+      let (outAcc, pdaAcc, userAcc, _ix2, _progId2) ←
+        Input.parseStrict3 input ProgramError.invalidAccountData
+      let outW ← Geppetto.Safe.checkWritable outAcc
+      Geppetto.AccountView.requireOwner outW.raw progId
+      Geppetto.AccountView.requireMinDataLen outW.raw 8
+      Geppetto.require (payloadLen == 4) ProgramError.invalidInstructionData
+      let (_, bump) ← Geppetto.Safe.checkCanonicalPda2 pdaAcc progId payloadPtr 4
+        (LeanSVM.AccountView.keyPtr userAcc) 32
+      Geppetto.Pda.requirePda2 (LeanSVM.AccountView.keyPtr pdaAcc) progId payloadPtr 4
+        (LeanSVM.AccountView.keyPtr userAcc) 32 bump
+      rawStoreU64 (LeanSVM.AccountView.dataPtr outW.raw) bump.toUInt64
+    else if tag == 4 then
+      let (outAcc, _ix2, _progId2) ←
+        Input.parseStrict1 input ProgramError.invalidAccountData
+      let outW ← Geppetto.Safe.checkWritable outAcc
+      Geppetto.AccountView.requireOwner outW.raw progId
+      Geppetto.AccountView.requireMinDataLen outW.raw 8
+      Geppetto.require (payloadLen == 8) ProgramError.invalidInstructionData
+      Geppetto.Log.setReturnData payloadPtr 8
+      let probeLen ← Geppetto.Log.returnDataLen
+      Geppetto.require (probeLen == 8) ProgramError.invalidAccountData
+      let actualLen ← Geppetto.Log.getReturnDataChecked progId (LeanSVM.AccountView.dataPtr outW.raw) 8
+      Geppetto.require (actualLen == 8) ProgramError.invalidAccountData
     else
       Geppetto.fail ProgramError.invalidInstructionData
 
